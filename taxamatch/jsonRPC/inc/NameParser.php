@@ -64,7 +64,7 @@ class NameParser {
             ) {
                 // check if name was successfully parsed
                 if( $response['scientificName']['parsed'] == true ) {
-                    $name = $response['scientificName']['canonical'];
+                    $name = $response['scientificName']['normalized'];
                 }
             }
         }
