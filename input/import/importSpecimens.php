@@ -2269,11 +2269,11 @@ if ($run == 2) {  // file provided
         }
         echo "</select><br>\n";
     }
-    echo "<input type=\"hidden\" name=\"export_token\" value=\"" . htmlspecialchars($validationExportToken, ENT_QUOTES) . "\">\n";
+    echo "<input type=\"hidden\" name=\"export_token\" form=\"validation_export_form\" value=\"" . htmlspecialchars($validationExportToken, ENT_QUOTES, 'UTF-8') . "\">\n";
     echo "<input type=\"hidden\" name=\"import_process_token\" value=\"" . htmlspecialchars($_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['token'], ENT_QUOTES, 'UTF-8') . "\">\n";
     echo "<div class=\"summary\">$importable / " . count($import) . " entries are ready to be imported"
        . "<div class=\"action-buttons\"><input type=\"submit\" name=\"import_data\" value=\"Import selected records\" class=\"button-primary\">"
-       . "<input type=\"submit\" name=\"export_validation\" value=\"Export errors and hints\"></div></div>\n";
+       . "<input type=\"submit\" name=\"export_validation\" value=\"Export errors and hints\" form=\"validation_export_form\"></div></div>\n";
     $ctr = 0;
     for ($block = 0; $block < 5; $block++) {
         switch ($block) {
@@ -2736,6 +2736,9 @@ if ($run == 2) {  // file provided
 }
 
 ?></form>
+<?php if (!empty($validationExportToken)): ?>
+<form id="validation_export_form" method="post" action="<?php echo htmlspecialchars($_SERVER['SCRIPT_NAME'], ENT_QUOTES, 'UTF-8'); ?>"></form>
+<?php endif; ?>
 </div>
 
 </body>

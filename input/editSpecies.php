@@ -725,6 +725,9 @@ if ($p_taxonID) {
 } else {
     $text = "<span style=\"background-color: #66FF66\">&nbsp;<b>new</b>&nbsp;</span>";
 }
+if ($p_taxonID) {
+    $cf->label(2, 0.5, "&lowast;", "list_log_species.php?sel=" . intval($p_taxonID) . "\" target=\"_blank", "log");
+}
 $cf->label(10, 0.5, "taxonID");
 $cf->text(10, 0.5, "&nbsp;" . $text);
 

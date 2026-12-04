@@ -3,6 +3,7 @@ session_start();
 require("inc/connect.php");
 require __DIR__ . '/vendor/autoload.php';
 
+use Jacq\Services\Display;
 use Jacq\Services\Permission;
 
 if (empty($_GET['sel'])) die();
@@ -12,6 +13,46 @@ $specimenId = intval($_GET['sel']);
 function renderLogCell($value)
 {
     return htmlspecialchars((string)$value);
+}
+
+/** Display the stored ID together with the current name of the referenced record. */
+function renderLogReference($field, $value)
+{
+    $references = array(
+        'taxonID' => array('link' => 'editSpecies.php', 'brackets' => true),
+        'SammlerID' => array('table' => 'tbl_collector', 'id' => 'SammlerID', 'name' => 'Sammler', 'link' => 'editCollector.php', 'brackets' => true),
+        'Sammler_2ID' => array('table' => 'tbl_collector_2', 'id' => 'Sammler_2ID', 'name' => 'Sammler_2', 'link' => 'editCollector2.php', 'brackets' => true),
+        'seriesID' => array('table' => 'tbl_specimens_series', 'id' => 'seriesID', 'name' => 'series', 'link' => 'editSeries.php', 'brackets' => false),
+        'NationID' => array('table' => 'tbl_geo_nation', 'id' => 'nationID', 'name' => 'nation_engl'),
+        'provinceID' => array('table' => 'tbl_geo_province', 'id' => 'provinceID', 'name' => 'provinz'),
+    );
+    if (!isset($references[$field]) || !ctype_digit((string)$value) || intval($value) <= 0) {
+        return renderLogCell($value);
+    }
+
+    static $labels = array();
+    $id = intval($value);
+    $reference = $references[$field];
+    if (!isset($labels[$field][$id])) {
+        if ($field === 'taxonID') {
+            $label = trim(Display::taxon($id));
+        } else {
+            $result = dbi_query('SELECT `' . $reference['name'] . '` AS label FROM `' . $reference['table']
+                . '` WHERE `' . $reference['id'] . '` = ' . $id);
+            $row = $result ? mysqli_fetch_assoc($result) : null;
+            $label = $row ? (string)$row['label'] : '';
+        }
+        $labels[$field][$id] = $label;
+    }
+
+    $rendered = renderLogCell($value);
+    if (isset($reference['link'])) {
+        $selection = $reference['brackets'] ? '<' . $id . '>' : (string)$id;
+        $url = $reference['link'] . '?sel=' . rawurlencode($selection);
+        $rendered = '<a href="' . renderLogCell($url) . '" target="_blank" rel="noopener noreferrer">' . $rendered . '</a>';
+    }
+    $label = $labels[$field][$id];
+    return $rendered . ' <span class="reference-label">(' . renderLogCell($label !== '' ? $label : 'current name unavailable') . ')</span>';
 }
 
 function renderLogUser($row, $hasRight)
@@ -46,6 +87,7 @@ function renderLogUser($row, $hasRight)
 
 <body>
 <h2>List log_specimens for ID <?php echo $specimenId; ?></h2>
+<p>Names shown alongside IDs are current and may differ from the names at the time of the change.</p>
 
 <?php
 $result = dbi_query("SELECT specimenID FROM herbarinput_log.log_specimens WHERE specimenID = '" . $specimenId . "'");
@@ -116,7 +158,7 @@ foreach ($stateRows as $stateRow) {
         $value = isset($values[$field]) ? $values[$field] : '';
         $previousValue = ($previousValues && isset($previousValues[$field])) ? $previousValues[$field] : '';
         $changedClass = ($previousValues && (string)$value !== (string)$previousValue) ? ' changed-field' : '';
-        echo "  <td class=\"out" . $changedClass . "\">" . renderLogCell($value) . "</td>\n";
+        echo "  <td class=\"out" . $changedClass . "\">" . renderLogReference($field, $value) . "</td>\n";
     }
     echo "</tr>\n";
     $previousValues = $values;

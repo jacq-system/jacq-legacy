@@ -84,6 +84,9 @@ $row = mysqli_fetch_array($result);
 $cf = new Cssf();
 
 echo "<input type=\"hidden\" name=\"ID\" value=\"" . ($row['seriesID'] ?? "") . "\">\n";
+if (!empty($row['seriesID'])) {
+    $cf->label(2, 0.5, "&lowast;", "list_log_series.php?sel=" . intval($row['seriesID']) . "\" target=\"_blank", "log");
+}
 $cf->label(6, 0.5, "ID");
 $cf->text(6, 0.5, "&nbsp;" . (($row['seriesID']) ?? "new"));
 $cf->label(6, 2, "series");

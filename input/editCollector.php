@@ -121,10 +121,13 @@ $row = mysqli_fetch_array($result);
 $cf = new Cssf();
 
 echo "<input type=\"hidden\" name=\"ID\" value=\"".($row['SammlerID'] ?? '')."\">\n";
+if (!empty($row['SammlerID'])) {
+    $cf->label(2, 0.5, "&lowast;", "list_log_collector.php?sel=" . intval($row['SammlerID']) . "\" target=\"_blank", "log");
+}
 $cf->label(7,0.5,"ID");
 $cf->text(7,0.5,"&nbsp;".(($row['SammlerID']) ?? "new"));
 $cf->label(7,2,"Collector");
-$cf->inputText(7,2,15,"Sammler", ($row['Sammler'] ?? ''),50);
+$cf->inputText(7,2,15,"Sammler", ($row['Sammler'] ?? ''),250);
 $cf->label(6.5,4.5,"HUH","javascript:showExternal(document.f.HUH_ID)");
 $cf->inputText(7,4.5,50,"HUH_ID", ($row['HUH_ID'] ?? ''),200);
 $cf->label(7,6.5,"VIAF","javascript:showExternal(document.f.VIAF_ID)");
