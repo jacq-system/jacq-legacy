@@ -932,6 +932,13 @@ if (!empty($_POST['export_validation'])) {
     exit;
 }
 
+if (isset($_POST['reset_import_process'])) {
+    clearImportProcessContext();
+    clearPendingImportInput();
+    clearPendingImportHerbConfirmation();
+    $_POST = array();
+}
+
 function isLocalImportEnvironment()
 {
     $hostHeader = isset($_SERVER['HTTP_HOST']) ? $_SERVER['HTTP_HOST'] : '';
@@ -1593,6 +1600,10 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
       .import-preview { overflow-x:auto; margin:0 0 18px; border:1px solid var(--panel-border); background:var(--panel-bg); box-shadow:0 10px 24px var(--panel-shadow); }
       .import-preview table { width:max-content; min-width:100%; border-collapse:collapse; background:#fff; }
       .import-preview th { background:var(--table-head); } .import-preview th,.import-preview td { border:1px solid #888; padding:7px 9px; vertical-align:top; }
+      .import-preview tr.existing-specimen { background-color:#0000FF; color:#fff; }
+      .import-preview tr.existing-specimen a:link, .import-preview tr.existing-specimen a:visited,
+      .import-preview tr.existing-specimen a:hover, .import-preview tr.existing-specimen a:active,
+      .import-preview tr.existing-specimen a:focus { color:#ffff00; }
       @media (max-width:860px) { .page-shell { padding:18px 14px 28px; } .page-title { font-size:24px; } .form-layout { grid-template-columns:1fr; gap:8px; } .form-label { padding-top:0; } }
   </style>
   <script src="../js/lib/jQuery/jquery.min.js" type="text/javascript"></script>
@@ -2273,7 +2284,8 @@ if ($run == 2) {  // file provided
     echo "<input type=\"hidden\" name=\"import_process_token\" value=\"" . htmlspecialchars($_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['token'], ENT_QUOTES, 'UTF-8') . "\">\n";
     echo "<div class=\"summary\">$importable / " . count($import) . " entries are ready to be imported"
        . "<div class=\"action-buttons\"><input type=\"submit\" name=\"import_data\" value=\"Import selected records\" class=\"button-primary\">"
-       . "<input type=\"submit\" name=\"export_validation\" value=\"Export errors and hints\" form=\"validation_export_form\"></div></div>\n";
+       . "<input type=\"submit\" name=\"export_validation\" value=\"Export errors and hints\" form=\"validation_export_form\">"
+       . "<button type=\"submit\" name=\"reset_import_process\" value=\"1\" form=\"reset_import_form\">Start new import process</button></div></div>\n";
     $ctr = 0;
     for ($block = 0; $block < 5; $block++) {
         switch ($block) {
@@ -2291,7 +2303,7 @@ if ($run == 2) {  // file provided
                 if ($status[$i] == "OK") {
                     echo !empty($geoWarnings[$i]) ? "<tr style=\"background-color:#ffae42;color:#000\">" : "<tr style=\"background-color:#00FF00\">";
                 } elseif (strpos($status[$i], "exists") !== false) {
-                    echo "<tr style=\"background-color:#0000FF\">";
+                    echo "<tr class=\"existing-specimen\">";
                 } else {
                     echo "<tr>";
                 }
@@ -2698,7 +2710,7 @@ if ($run == 2) {  // file provided
     echo '<div class="action-buttons"><input type="hidden" name="import_process_token" value="'
        . htmlspecialchars($processContext['token'], ENT_QUOTES, 'UTF-8') . '">'
        . '<button type="submit" name="archive_import_process" value="1">Download import archive</button>'
-       . '<a href="' . htmlspecialchars($_SERVER['SCRIPT_NAME'], ENT_QUOTES, 'UTF-8') . '">Start new import process</a></div>';
+       . '<button type="submit" name="reset_import_process" value="1" form="reset_import_form">Start new import process</button></div>';
     if ($geographicResults) {
         echo '<div class="panel" style="background:#ffae42;color:#241400;border-color:#bd6200"><div class="panel-heading">Geographic assignment warnings (' . count($geographicResults) . ')</div><p>Warnings are shown for all affected rows, including imported records.</p><ul>';
         foreach ($geographicResults as $entry) {
@@ -2738,6 +2750,9 @@ if ($run == 2) {  // file provided
 ?></form>
 <?php if (!empty($validationExportToken)): ?>
 <form id="validation_export_form" method="post" action="<?php echo htmlspecialchars($_SERVER['SCRIPT_NAME'], ENT_QUOTES, 'UTF-8'); ?>"></form>
+<?php endif; ?>
+<?php if ($run === 2 || $run === 3): ?>
+<form id="reset_import_form" method="post" action="<?php echo htmlspecialchars($_SERVER['SCRIPT_NAME'], ENT_QUOTES, 'UTF-8'); ?>"></form>
 <?php endif; ?>
 </div>
 
