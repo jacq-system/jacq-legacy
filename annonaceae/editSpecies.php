@@ -4,8 +4,8 @@ require("inc/connect.php");
 require("inc/cssf.php");
 require("inc/herbardb_input_functions.php");
 
-$nr = intval($_GET['nr']);
-$linkList = $_SESSION['txLinkList'];
+$nr = intval($_GET['nr'] ?? 0);
+$linkList = $_SESSION['txLinkList'] ?? [];
 
 function makeEpithet($search, $x, $y, $top)
 {
@@ -488,12 +488,7 @@ $cf = new CSSF();
 
 echo "<input type=\"hidden\" name=\"taxonID\" value=\"$p_taxonID\">\n";
 if ($p_taxonID) {
-    if ($edit) {
-        echo "<input type=\"hidden\" name=\"edit\" value=\"$edit\">\n";
-        $text = "<span style=\"background-color: red\">&nbsp;<b>$p_taxonID</b>&nbsp;</span>";
-    } else {
-        $text = $p_taxonID;
-    }
+    $text = $p_taxonID;
 } else {
     $text = "<span style=\"background-color: red\">&nbsp;<b>new</b>&nbsp;</span>";
 }
