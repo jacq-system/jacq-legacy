@@ -166,28 +166,42 @@ function getImportHeaderAliases()
 {
     return array(
         'herbnummer' => 'HerbNummer',
+        'herbnumber' => 'HerbNummer',
         'collectionid' => 'collectionID',
         'collectionnumber' => 'CollNummer',
         'status' => 'identstatusID',
+        'identificationstatus' => 'identstatusID',
         'taxon' => 'taxonID',
         'sammler' => 'collector',
+        'collectorteam' => 'collector',
         'series' => 'seriesID',
         'seriesnumber' => 'series_number',
         'nummer' => 'Nummer',
+        'collectornumber' => 'Nummer',
         'altnumber' => 'alt_number',
+        'alternatenumber' => 'alt_number',
         'datum' => 'Datum',
+        'datebegin' => 'Datum',
         'datum2' => 'Datum2',
+        'dateend' => 'Datum2',
         'det' => 'det',
+        'identifier' => 'det',
         'typified' => 'typified',
         'typus' => 'typusID',
         'taxonalt' => 'taxon_alt',
+        'identificationhistory' => 'taxon_alt',
         'nationengl' => 'NationID',
+        'countryname' => 'NationID',
         'provinz' => 'provinceID',
+        'province' => 'provinceID',
         'fundort' => 'Fundort',
+        'collectinglocation' => 'Fundort',
         'fundortengl' => 'Fundort_engl',
+        'collectinglocationengl' => 'Fundort_engl',
         'habitat' => 'habitat',
         'habitus' => 'habitus',
         'bemerkungen' => 'Bemerkungen',
+        'notes' => 'Bemerkungen',
         'coordns' => 'lat_cardinal',
         'latdegree' => 'lat_deg',
         'latminute' => 'lat_min',
@@ -200,11 +214,14 @@ function getImportHeaderAliases()
         'quadrantsub' => 'quadrant_sub',
         'exactness' => 'exactness',
         'altmin' => 'altitude_min',
+        'loweraltitude' => 'altitude_min',
         'altmax' => 'altitude_max',
+        'higheraltitude' => 'altitude_max',
         'digitalimage' => 'digital_image',
         'digitalimageobs' => 'digital_image_obs',
         'observation' => 'observation',
         'notesinternal' => 'notes_internal',
+        'internalnotes' => 'notes_internal',
     );
 }
 
@@ -249,10 +266,10 @@ function mapImportHeaderColumns(array $headerRow, &$error = '')
     }
 
     $requiredColumns = array(
-        'HerbNummer' => 'HerbNummer',
+        'HerbNummer' => 'herbNumber',
         'collectionID' => 'collectionID',
         'taxonID' => 'taxon',
-        'collector' => 'Sammler',
+        'collector' => 'collectorTeam',
     );
     foreach ($requiredColumns as $requiredColumn => $headerLabel) {
         if (!isset($columnMap[$requiredColumn])) {
@@ -320,7 +337,8 @@ function loadHeaderBasedImportRows($inputPath, &$error = '')
         foreach (array('digital_image', 'digital_image_obs', 'observation') as $flag) {
             if (isset($columnMap[$flag]) && !SpecimenImportValidation::isValidFlag($parts[$columnMap[$flag]])) {
                 fclose($handle);
-                $error = 'Invalid value for ' . $flag . ' on line ' . $currentLineNumber . '. Only empty, 0 or 1 is allowed. Processing was aborted.';
+                $flagLabel = array('digital_image' => 'digitalImage', 'digital_image_obs' => 'digitalImageObs', 'observation' => 'observation')[$flag];
+                $error = 'Invalid value for ' . $flagLabel . ' on line ' . $currentLineNumber . '. Only empty, 0 or 1 is allowed. Processing was aborted.';
                 return array();
             }
         }
@@ -375,17 +393,17 @@ function checkImportFileDuplicates(array $rows, &$duplicates, &$error, &$allHerb
         if ($firstValues === $rowValues) {
             $duplicates[] = array('herbNumber' => $row[0], 'line' => $row['linenumber'], 'keptLine' => $first['linenumber']);
         } else {
-            $conflicts[] = 'HerbNummer "' . $herbNumber . '" (lines ' . $first['linenumber'] . ' and ' . $row['linenumber'] . ')';
+            $conflicts[] = 'herbNumber "' . $herbNumber . '" (lines ' . $first['linenumber'] . ' and ' . $row['linenumber'] . ')';
         }
     }
     $allHerbNumbersMissing = count($rows) > 0 && count($missingNumbers) === count($rows);
     if (($missingNumbers && !$allHerbNumbersMissing) || $conflicts) {
         $messages = array();
         if ($missingNumbers && !$allHerbNumbersMissing) {
-            $messages[] = 'Some rows have a HerbNummer, but it is missing on line(s): ' . implode(', ', $missingNumbers) . '.';
+            $messages[] = 'Some rows have a herbNumber, but it is missing on line(s): ' . implode(', ', $missingNumbers) . '.';
         }
         if ($conflicts) {
-            $messages[] = 'The same HerbNummer has different data in the file: ' . implode('; ', $conflicts) . '.';
+            $messages[] = 'The same herbNumber has different data in the file: ' . implode('; ', $conflicts) . '.';
         }
         $error = 'Import stopped: ' . implode(' ', $messages) . ' Correct the file and upload it again.';
         return array();
@@ -703,7 +721,7 @@ function buildImportResultsReport(array $outcomes, array $labels, array $context
     if ($geoResults) {
         $lines[] = '';
         $lines[] = 'Geographic assignment warnings';
-        $lines[] = "Line\tHerbNummer (input)\tCountry (input)\tProvince (input)\tResult\tWarning";
+        $lines[] = "Line\therbNumber (input)\tcountryName (input)\tprovince (input)\tResult\tWarning";
         foreach ($geoResults as $entry) {
             $lines[] = implode("\t", array_map(function ($value) {
                 return str_replace(array("\r", "\n", "\t"), ' ', (string)$value);
@@ -712,7 +730,7 @@ function buildImportResultsReport(array $outcomes, array $labels, array $context
     }
     $lines[] = '';
     $lines[] = 'All file rows';
-    $lines[] = "Line\tHerbNummer (input)\tCountry (input)\tProvince (input)\tResult\tReason\tGeographic warnings";
+    $lines[] = "Line\therbNumber (input)\tcountryName (input)\tprovince (input)\tResult\tReason\tGeographic warnings";
     foreach ($labels as $key => $label) {
         foreach ($outcomes[$key] as $item) {
             $inputGeo = $context['input_geo'][$item['line']] ?? array();
@@ -835,9 +853,9 @@ function streamImportValidationExportWorkbook($payload)
     $geoWarningSheet->setTitle('geographic warnings');
     $geoWarningHeaders = array(
         'A1' => 'Line',
-        'B1' => 'HerbNummer (input)',
-        'C1' => 'Country (input)',
-        'D1' => 'Province (input)',
+        'B1' => 'herbNumber (input)',
+        'C1' => 'countryName (input)',
+        'D1' => 'province (input)',
         'E1' => 'Coordinates',
         'F1' => 'Warning',
     );
@@ -887,7 +905,7 @@ function streamImportValidationExportWorkbook($payload)
 
     $existsSheet = $spreadsheet->createSheet();
     $existsSheet->setTitle('exists');
-    $existsSheet->setCellValue('A1', 'HerbNummer');
+    $existsSheet->setCellValue('A1', 'herbNumber');
     styleImportExportHeader($existsSheet, 'A1', 'FF4F81BD');
     $row = 2;
     foreach ($payload['exists'] as $herbNummer) {
@@ -1217,11 +1235,12 @@ function renderImportInputForm($downloadUrl = '', $checkGeographicAssignments = 
        . "  <div class='notice form-notice'>\n"
        . "    <p>This tool accepts semicolon-separated <strong>.txt</strong> or <strong>.csv</strong> files with a UTF-8 header line. Files can be uploaded directly or downloaded from an HTTPS URL.</p>\n"
        . "    <p><a href='importSpecimens_template.txt'>Download the current import template</a>. \n"
-       . "    <p><a href='tbl_import_specimens_template_v2.3_112026.xlsx'>Download the Excel field list and examples</a>.</p>\n"
-       . "    <p>Required headers: <strong>HerbNummer</strong>, <strong>collectionID</strong>, <strong>taxon</strong> and <strong>Sammler</strong>. Header order does not matter. <strong>checked</strong> and <strong>accessible</strong> must not be included; they are set only after review in the specimen import area.</p>\n"
-       . "    <p>The HerbNummer column is required. Identical rows with the same HerbNummer are processed once; conflicting rows with the same HerbNummer stop the import.</p>\n"
+       . "    <p><a href='tbl_import_specimens_template_v3_122026.xlsx'>Download the Excel field list and examples</a>.</p>\n"
+       . "    <p><a href='../specimen_file_headers.md'>View current and previous field names</a>.</p>\n"
+       . "    <p>Required headers: <strong>herbNumber</strong>, <strong>collectionID</strong>, <strong>taxon</strong> and <strong>collectorTeam</strong>. Header order does not matter. Previous header names remain supported as aliases. <strong>checked</strong> and <strong>accessible</strong> must not be included; they are set only after review in the specimen import area.</p>\n"
+       . "    <p>The herbNumber column is required. Identical rows with the same herbNumber are processed once; conflicting rows with the same herbNumber stop the import.</p>\n"
        . "    <p>Flag fields accept only an empty value, 0 or 1.</p>\n"
-       . "    <p>Allowed header attributes are exactly: <strong>HerbNummer</strong>, <strong>collectionID</strong>, <strong>CollectionNumber</strong>, <strong>status</strong>, <strong>taxon</strong>, <strong>Sammler</strong>, <strong>series</strong>, <strong>series_number</strong>, <strong>Nummer</strong>, <strong>alt_number</strong>, <strong>Datum</strong>, <strong>Datum2</strong>, <strong>det</strong>, <strong>typified</strong>, <strong>typus</strong>, <strong>taxon_alt</strong>, <strong>nation_engl</strong>, <strong>provinz</strong>, <strong>Fundort</strong>, <strong>Fundort_engl</strong>, <strong>Habitat</strong>, <strong>Habitus</strong>, <strong>Bemerkungen</strong>, <strong>coord_NS</strong>, <strong>lat_degree</strong>, <strong>lat_minute</strong>, <strong>lat_second</strong>, <strong>coord_WE</strong>, <strong>long_degree</strong>, <strong>long_minute</strong>, <strong>long_second</strong>, <strong>quadrant</strong>, <strong>quadrant_sub</strong>, <strong>exactness</strong>, <strong>alt_min</strong>, <strong>alt_max</strong>, <strong>digital_image</strong>, <strong>digital_image_obs</strong>, <strong>observation</strong> and <strong>notes_internal</strong>.</p>\n"
+       . "    <p>Current header names: <strong>herbNumber</strong>, <strong>collectionID</strong>, <strong>collectionNumber</strong>, <strong>identificationStatus</strong>, <strong>taxon</strong>, <strong>collectorTeam</strong>, <strong>series</strong>, <strong>seriesNumber</strong>, <strong>collectorNumber</strong>, <strong>alternateNumber</strong>, <strong>dateBegin</strong>, <strong>dateEnd</strong>, <strong>identifier</strong>, <strong>typified</strong>, <strong>typus</strong>, <strong>identificationHistory</strong>, <strong>countryName</strong>, <strong>province</strong>, <strong>collectingLocation</strong>, <strong>collectingLocationEngl</strong>, <strong>habitat</strong>, <strong>habitus</strong>, <strong>notes</strong>, <strong>coordNS</strong>, <strong>latDegree</strong>, <strong>latMinute</strong>, <strong>latSecond</strong>, <strong>coordWE</strong>, <strong>longDegree</strong>, <strong>longMinute</strong>, <strong>longSecond</strong>, <strong>quadrant</strong>, <strong>quadrantSub</strong>, <strong>exactness</strong>, <strong>lowerAltitude</strong>, <strong>higherAltitude</strong>, <strong>digitalImage</strong>, <strong>digitalImageObs</strong>, <strong>observation</strong> and <strong>internalNotes</strong>.</p>\n"
        . "    <p>UTF-8 files are processed directly. Windows-1252 and ISO-8859-1 files can be converted to UTF-8 after confirmation.</p>\n"
        . "  </div>\n"
        . "</div>\n";
@@ -1800,7 +1819,7 @@ if ($run == 2) {  // file provided
     } elseif ($herbConfirmation !== null) {
         echo '<div class="panel info-panel"><div class="panel-heading">Herbarium numbers missing</div>'
            . '<div class="notice form-notice"><p>No data row in <strong>' . htmlspecialchars($herbConfirmation['name'], ENT_QUOTES, 'UTF-8')
-           . '</strong> has a HerbNummer. Confirm that you want to continue without herbarium numbers, or cancel and correct the file.</p></div>'
+           . '</strong> has a herbNumber. Confirm that you want to continue without herbarium numbers, or cancel and correct the file.</p></div>'
            . '<input type="hidden" name="herb_confirmation_token" value="' . htmlspecialchars($herbConfirmation['token'], ENT_QUOTES, 'UTF-8') . '">'
            . '<div class="action-buttons"><button type="submit" name="import_herb_action" value="confirm" class="button-primary">Continue without herbarium numbers</button>'
            . '<button type="submit" name="import_herb_action" value="cancel">Cancel</button></div></div>';
@@ -2286,6 +2305,14 @@ if ($run == 2) {  // file provided
        . "<div class=\"action-buttons\"><input type=\"submit\" name=\"import_data\" value=\"Import selected records\" class=\"button-primary\">"
        . "<input type=\"submit\" name=\"export_validation\" value=\"Export errors and hints\" form=\"validation_export_form\">"
        . "<button type=\"submit\" name=\"reset_import_process\" value=\"1\" form=\"reset_import_form\">Start new import process</button></div></div>\n";
+    // The preview always displays the normalized 40-column order, regardless
+    // of the order or optional columns in the uploaded file.
+    $previewHeaders = array(
+        'herbNumber', 'collectionID', 'collectionNumber', 'identificationStatus', 'taxon', 'collectorTeam', 'series', 'seriesNumber', 'collectorNumber', 'alternateNumber',
+        'dateBegin', 'dateEnd', 'identifier', 'typified', 'typus', 'identificationHistory', 'countryName', 'province', 'collectingLocation', 'collectingLocationEngl',
+        'habitat', 'habitus', 'notes', 'coordNS', 'latDegree', 'latMinute', 'latSecond', 'coordWE', 'longDegree', 'longMinute',
+        'longSecond', 'quadrant', 'quadrantSub', 'exactness', 'lowerAltitude', 'higherAltitude', 'digitalImage', 'digitalImageObs', 'observation', 'internalNotes',
+    );
     $ctr = 0;
     for ($block = 0; $block < 5; $block++) {
         switch ($block) {
@@ -2295,9 +2322,16 @@ if ($run == 2) {  // file provided
                        . "<button onclick=\"$('.importTaxaOn').attr('checked','checked'); return false;\">select all new taxa</button>"
                        . "<br>\n"; break;
             case 3: echo "<hr>One or more errors occurred:<br>\n"; break;
-            case 4: echo "<hr>HerbNummer exists already in database:<br>\n"; break;
+            case 4: echo "<hr>herbNumber exists already in database:<br>\n"; break;
         }
         echo "<div class=\"import-preview\"><table>\n";
+        if (in_array($block, $position)) {
+            echo "<thead><tr>";
+            foreach ($previewHeaders as $header) {
+                echo '<th scope="col">' . htmlspecialchars($header, ENT_QUOTES, 'UTF-8') . '</th>';
+            }
+            echo "</tr></thead>\n";
+        }
         for ($i = 0; $i < count($import); $i++) {
             if ($block == $position[$i]) {
                 if ($status[$i] == "OK") {
@@ -2559,7 +2593,8 @@ if ($run == 2) {  // file provided
     foreach ($data as $row) {
         foreach (array('digital_image', 'digital_image_obs', 'observation') as $flag) {
             if (array_key_exists($flag, $row) && !SpecimenImportValidation::isValidFlag($row[$flag])) {
-                $flagError = 'Invalid value for ' . $flag . '. Only empty, 0 or 1 is allowed; no records were imported.';
+                $flagLabel = array('digital_image' => 'digitalImage', 'digital_image_obs' => 'digitalImageObs', 'observation' => 'observation')[$flag];
+                $flagError = 'Invalid value for ' . $flagLabel . '. Only empty, 0 or 1 is allowed; no records were imported.';
                 break 2;
             }
         }
@@ -2716,7 +2751,7 @@ if ($run == 2) {  // file provided
         foreach ($geographicResults as $entry) {
             $location = trim($entry['country'] . (($entry['country'] !== '' && $entry['province'] !== '') ? ', ' : '') . $entry['province']);
             echo '<li>Line ' . intval($entry['line']) . ': '
-               . htmlspecialchars($entry['herbNumber'] !== '' ? $entry['herbNumber'] : '(no HerbNummer)', ENT_QUOTES, 'UTF-8')
+               . htmlspecialchars($entry['herbNumber'] !== '' ? $entry['herbNumber'] : '(no herbNumber)', ENT_QUOTES, 'UTF-8')
                . ($location !== '' ? ' — ' . htmlspecialchars($location, ENT_QUOTES, 'UTF-8') : '')
                . ' — ' . htmlspecialchars($entry['result'], ENT_QUOTES, 'UTF-8') . ' — '
                . htmlspecialchars($entry['warning'], ENT_QUOTES, 'UTF-8') . '</li>';
@@ -2734,7 +2769,7 @@ if ($run == 2) {  // file provided
         foreach ($outcomes[$key] as $item) {
             $herbNumber = trim((string)$item['herbNumber']);
             echo '<li>' . (($item['line'] > 0) ? 'Line ' . intval($item['line']) . ': ' : '')
-               . (($herbNumber !== '') ? htmlspecialchars($herbNumber, ENT_QUOTES, 'UTF-8') : '(no HerbNummer)')
+               . (($herbNumber !== '') ? htmlspecialchars($herbNumber, ENT_QUOTES, 'UTF-8') : '(no herbNumber)')
                . (($item['reason'] !== '') ? ' — ' . htmlspecialchars((string)$item['reason'], ENT_QUOTES, 'UTF-8') : '') . '</li>';
         }
         echo "</ul></div>\n";
