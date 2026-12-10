@@ -6,6 +6,7 @@
  */
 use Jacq\Services\Display;
 use Jacq\Services\Permission;
+use Jacq\Services\SpecimenTaxonSearch;
 use Jacq\Services\Tools;
 use Jaxon\Response\Response;
 
@@ -82,18 +83,7 @@ function listSpecimens($page, $bInitialize = false, $itemsPerPage = 0 ) {
     if (isset($_SESSION['taxonID']) && trim($_SESSION['taxonID'])) {
         $sql_restrict_specimen .= " AND ts.taxonID='" . intval($_SESSION['taxonID']) . "'";
     } else {
-        if (trim($_SESSION['sTaxon'])) {
-            $pieces = explode(" ", trim($_SESSION['sTaxon']));
-            $part1 = array_shift($pieces);
-            $part2 = array_shift($pieces);
-            $sql_restrict_species .= " AND tg.genus LIKE '" . dbi_escape_string($part1) . "%'";
-            if ($part2) {
-                $sql_restrict_species .= " AND (    te.epithet LIKE '" . dbi_escape_string($part2) . "%' 
-                                                OR te1.epithet LIKE '" . dbi_escape_string($part2) . "%' 
-                                                OR te2.epithet LIKE '" . dbi_escape_string($part2) . "%' 
-                                                OR te3.epithet LIKE '" . dbi_escape_string($part2) . "%')";
-            }
-        }
+        $sql_restrict_species .= SpecimenTaxonSearch::condition($_SESSION['sTaxon'] ?? '');
         if (trim($_SESSION['sFamily'])) {
             $sql_restrict_species .= " AND (   tf.family LIKE '" . dbi_escape_string(trim($_SESSION['sFamily'])) . "%'
                                             OR tf.family_alt LIKE '" . dbi_escape_string(trim($_SESSION['sFamily'])) . "%')";
@@ -474,7 +464,7 @@ function listSpecimens($page, $bInitialize = false, $itemsPerPage = 0 ) {
                    . "<td class=\"out\">$digitalImage</td>"
                    . "<td class=\"out\">"
                    .   "<a href=\"editSpecimens.php?sel=" . htmlentities("<" . $row['specimen_ID'] . ">") . "&nr=$nr&ptid=0\">"
-                   .   htmlspecialchars(Display::taxon($row['taxonID'])) . "</a>" . ((!empty($multiTaxa)) ? "<br />" . implode("<br />", $multiTaxa) : "") . "</td>"
+                   .   htmlspecialchars(Display::taxonWithHybrids($row['taxonID'])) . "</a>" . ((!empty($multiTaxa)) ? "<br />" . implode("<br />", $multiTaxa) : "") . "</td>"
                    . "<td class=\"out\">" . htmlspecialchars(collectorItem($row)) . "</td>"
                    . "<td class=\"outNobreak\">" . htmlspecialchars($row['Datum']) . "</td>"
                    . $textLatLon

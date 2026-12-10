@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Display;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Services\SpecimenTaxonSearch;
 use Jaxon\Jaxon;
 
 $jaxon = jaxon();
@@ -589,18 +590,7 @@ if (isset($_POST['select']) && $_POST['select'] && isset($_POST['specimen']) && 
              AND mc.collectionID = si.collectionID
              AND " . user_where_clause();
     $sql2 = "";
-    if (trim($_SESSION['siTaxon'])) {
-        $pieces = explode(" ", trim($_SESSION['siTaxon']));
-        $part1 = array_shift($pieces);
-        $part2 = array_shift($pieces);
-        $sql2 .= " AND tg.genus LIKE '" . dbi_escape_string($part1) . "%'";
-        if ($part2) {
-            $sql2 .= " AND (te.epithet LIKE '" . dbi_escape_string($part2) . "%' ".
-                      "OR te1.epithet LIKE '" . dbi_escape_string($part2) . "%' ".
-                      "OR te2.epithet LIKE '" . dbi_escape_string($part2) . "%' ".
-                      "OR te3.epithet LIKE '" . dbi_escape_string($part2) . "%')";
-        }
-    }
+    $sql2 .= SpecimenTaxonSearch::condition($_SESSION['siTaxon'] ?? '');
     if (trim($_SESSION['siSeries'])) {
         $sql2 .= " AND ss.series LIKE '%" . dbi_escape_string(trim($_SESSION['siSeries'])) . "%'";
     }
@@ -733,7 +723,7 @@ if (isset($_POST['select']) && $_POST['select'] && isset($_POST['specimen']) && 
                . "<td class=\"out\">$digitalImage</td>"
                . "<td class=\"out$taxon_class_attribute\" title=\"$taxon_class_attribute\">"
                .  "<a href=\"editSpecimensImport.php?sel=".htmlentities("<".$row['specimen_ID'].">")."&nr=$nr&ptid=0\">"
-               .  htmlspecialchars(Display::taxon($row['taxonID']))."</a></td>"
+               .  htmlspecialchars(Display::taxonWithHybrids($row['taxonID']))."</a></td>"
                . "<td class=\"out\">".htmlspecialchars(collectorItem($row))."</td>"
                . "<td class=\"outNobreak\">".htmlspecialchars($row['Datum'])."</td>"
                . $textLatLon
