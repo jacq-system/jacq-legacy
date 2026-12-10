@@ -14,6 +14,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 use Jacq\Autocomplete;
 use Jacq\JsonRPCClient_v1;
 use Jacq\Services\Display;
+use Jacq\Services\HybridFormula;
 use Jacq\Services\Log;
 use Jacq\Services\SpecimenImportValidation;
 use Jacq\TaxonTokenizer;
@@ -1310,13 +1311,44 @@ function findImportTaxonMatches($inputName, &$genusFound)
         return $cache[$inputName]['matches'];
     }
     $genusFound = false;
-    $pieces = explode(' ', $inputName, 3);
+    $pieces = preg_split('/\s+/u', $inputName, 3);
     $result = dbi_query('SELECT genID FROM tbl_tax_genera WHERE genus = ' . quoteString($pieces[0]));
     if (mysqli_num_rows($result) === 0) {
         $cache[$inputName] = array('genusFound' => false, 'matches' => array());
         return array();
     }
     $genusFound = true;
+    $hybridParts = HybridFormula::parse($inputName);
+    if ($hybridParts !== null) {
+        $firstParent = explode(' ', $hybridParts[0], 3);
+        $sql = 'SELECT h.taxon_ID_fk, h.parent_1_ID, h.parent_2_ID, h.parent_3_ID
+                FROM tbl_tax_hybrids h
+                INNER JOIN tbl_tax_species p ON p.taxonID = h.parent_1_ID
+                INNER JOIN tbl_tax_genera g ON g.genID = p.genID
+                INNER JOIN tbl_tax_epithets e ON e.epithetID = p.speciesID
+                WHERE g.genus = ' . quoteString($firstParent[0]) . ' AND e.epithet = ' . quoteString($firstParent[1]);
+        $result = dbi_query($sql);
+        $matches = array();
+        while ($row = mysqli_fetch_assoc($result)) {
+            if (empty($row['parent_1_ID']) || empty($row['parent_2_ID'])) {
+                continue;
+            }
+            $parentIds = array_filter(array($row['parent_1_ID'], $row['parent_2_ID'], $row['parent_3_ID']), static fn($id) => intval($id) > 0);
+            if (count($parentIds) !== count($hybridParts) || count($parentIds) < 2) {
+                continue;
+            }
+            $parentNames = array();
+            foreach ($parentIds as $parentId) {
+                $parentNames[] = array(Display::taxon($parentId, false, false, false), getTaxon($parentId, true), getTaxon($parentId, false));
+            }
+            if (HybridFormula::matches($hybridParts, $parentNames)) {
+                $id = intval($row['taxon_ID_fk']);
+                $matches[] = array('taxonID' => $id, 'taxon' => Display::taxonWithHybrids($id));
+            }
+        }
+        $cache[$inputName] = array('genusFound' => true, 'matches' => $matches);
+        return $matches;
+    }
     $sql = 'SELECT ts.taxonID FROM tbl_tax_species ts
             INNER JOIN tbl_tax_genera tg ON tg.genID = ts.genID
             LEFT JOIN tbl_tax_epithets te ON te.epithetID = ts.speciesID
@@ -1952,7 +1984,8 @@ if ($run == 2) {  // file provided
             $service = new JsonRPCClient_v1($_OPTIONS['serviceTaxamatch']);
             try {
                 //getMatchesService('vienna',$searchtext,array('showSyn'=>$showSynonyms,'NearMatch'=>false))
-                $matches = $service->getMatchesService('vienna',$taxonParts['genus'] . ' ' . $taxonParts['epithet'] . $ranks[$taxonParts['rank']] . $taxonParts['subepithet'],array('showSyn'=>false,'NearMatch'=>false));
+                $searchName = HybridFormula::parse($import[$i][4]) !== null ? $import[$i][4] : $taxonParts['genus'] . ' ' . $taxonParts['epithet'] . $ranks[$taxonParts['rank']] . $taxonParts['subepithet'];
+                $matches = $service->getMatchesService('vienna',$searchName,array('showSyn'=>false,'NearMatch'=>false));
                 if (isset($matches['result'][0]['searchresult'])) {
                     foreach ($matches['result'][0]['searchresult'] as $key => $val) {
                         for ($j = 0; $j < count($val['species']); $j++) {
