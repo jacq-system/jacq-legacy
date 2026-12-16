@@ -271,7 +271,10 @@ if (isset($_GET['sel'])) {
                              external = "            . (($p_external) ? 1 : 0) . "
                             WHERE taxonID = '" . intval($_POST['taxonID']) . "'";
                     $result = dbi_query($sql);
-                    Log::species($p_taxonID,1);
+                    $settings = Settings::Load();
+                    if (!$settings->get('trigger', 'tbl_tax_species')) {
+                        Log::species($p_taxonID, 1);
+                    }
                     if (!$p_external) {
                         // check any used epitheta and authors and make them internal if still external
                         clearExternal('epithets', $p_speciesIndex);
@@ -311,7 +314,10 @@ if (isset($_GET['sel'])) {
                 $result = dbi_query($sql);
                 if ($result) {
                     $p_taxonID = dbi_insert_id();
-                    Log::species($p_taxonID, 0);
+                    $settings = Settings::Load();
+                    if (!$settings->get('trigger', 'tbl_tax_species')) {
+                        Log::species($p_taxonID, 0);
+                    }
                 } else {
                     $taxonID = 0;
                 }

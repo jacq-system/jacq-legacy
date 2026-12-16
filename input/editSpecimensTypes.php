@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 function makeCollector($row)
 {
@@ -141,7 +142,10 @@ if (isset($_GET['new'])) {
             $result = dbi_query($sql);
             if ($result) {
                 $id = (intval($p_specimens_types_ID)) ?: dbi_insert_id();
-                Log::specimensTypes($id, $updated);
+                $settings = Settings::Load();
+                if (!$settings->get('trigger', 'tbl_specimens_types')) {
+                    Log::specimensTypes($id, $updated);
+                }
                 echo "<script language=\"JavaScript\">\n"
                    . "  window.opener.document.f.reload.click()\n"
                    . "  self.close()\n"

@@ -6,6 +6,7 @@ require __DIR__ . '/vendor/autoload.php';
 use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -71,7 +72,10 @@ if (!empty($_POST['submitUpdate']) && Permission::has('litPer')) {
     }
     $result = dbi_query($sql);
     $id = (intval($_POST['ID'])) ? intval($_POST['ID']) : dbi_insert_id();
-    Log::litPeriodicals($id, $updated);
+    $settings = Settings::Load();
+    if (!$settings->get('trigger', 'tbl_lit_periodicals')) {
+        Log::litPeriodicals($id, $updated);
+    }
 
     echo "<script language=\"JavaScript\">\n";
     echo "  window.opener.document.f.periodical.value = \"" . addslashes($_POST['periodical']) . " <$id>\";\n";

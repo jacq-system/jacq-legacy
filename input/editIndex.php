@@ -8,6 +8,7 @@ use Jacq\Services\Display;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -136,7 +137,10 @@ if (isset($_GET['new'])) {
             $result = dbi_query($sql);
             if ($result) {
                 $id = (intval($p_taxindID)) ?: dbi_insert_id();
-                Log::index($id, $updated);
+                $settings = Settings::Load();
+                if (!$settings->get('trigger', 'tbl_tax_index')) {
+                    Log::index($id, $updated);
+                }
                 echo "<script language=\"JavaScript\">\n"
                    . "  window.opener.document.f.reload.click()\n"
                    . "  self.close()\n"

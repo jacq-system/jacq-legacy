@@ -233,7 +233,10 @@ if (isset($_GET['sel']) && Tools::extractID($_GET['sel']) != "NULL") {
         $result = dbi_query($sql);
         if ($result) {
             $p_citationID = (intval($_POST['citationID'])) ?: dbi_insert_id();
-            Log::lit($p_citationID, $updated);
+            $settings = Settings::Load();
+            if (!$settings->get('trigger', 'tbl_lit')) {
+                Log::lit($p_citationID, $updated);
+            }
         } else {
             $p_citationID = (intval($_POST['citationID'])) ?: 0;
         }

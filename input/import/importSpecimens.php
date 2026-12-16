@@ -1484,7 +1484,10 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
             $result = dbi_query($sql);
             if ($result) {
                 $genID = dbi_insert_id();
-                Log::genera($genID, 0);
+                $settings = Settings::Load();
+                if (!$settings->get('trigger', 'tbl_tax_genera')) {
+                    Log::genera($genID, 0);
+                }
             } else {
                 $genID = 0;
             }
@@ -1529,7 +1532,10 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
                         external = 1,
                         externalID = " . quoteString($externalID));
             $authorID = dbi_insert_id();
-            Log::authors($authorID, 0);
+            $settings = Settings::Load();
+            if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                Log::authors($authorID, 0);
+            }
         }
     } else {
         $authorID = null;
@@ -1566,7 +1572,10 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
                         external = 1,
                         externalID = " . quoteString($externalID));
             $subauthorID = dbi_insert_id();
-            Log::authors($subauthorID, 0);
+            $settings = Settings::Load();
+            if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                Log::authors($subauthorID, 0);
+            }
         }
     } else {
         $subauthorID = null;
@@ -1604,7 +1613,10 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
     }
     dbi_query($sql);
     $ret['taxonID'] = dbi_insert_id();
-    Log::species($ret['taxonID'], 0);
+    $settings = Settings::Load();
+    if (!$settings->get('trigger', 'tbl_tax_species')) {
+        Log::species($ret['taxonID'], 0);
+    }
 
     dbi_query("UPDATE tbl_external_import_content SET
                 externalID = $externalID,

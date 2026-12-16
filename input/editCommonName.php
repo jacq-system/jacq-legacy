@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -265,7 +266,10 @@ function UpdateCommonName(&$_dvar)
 		if(!$result){
 			return array("mysql error Update Transliteration: " . $dbLink->error, 0);
 		}
-		Log::namesCommonName($_dvar['nameIndex'], 1);
+        $settings = Settings::Load();
+        if (!$settings->get('trigger', 'tbl_name_names')) {
+            Log::namesCommonName($_dvar['nameIndex'], 1);
+        }
 	}
 	return array(0, "Successfully updated");
 }

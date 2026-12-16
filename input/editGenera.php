@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 $get_update = (isset($_GET['update'])) ? intval($_GET['update']) : 0;
 $get_new    = (isset($_GET['new'])) ? intval($_GET['new']) : 0;
@@ -141,7 +142,10 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
                              $lock
                             WHERE genID = '$id'";
                     $result = dbi_query($sql);
-                    Log::genera($id,1);
+                    $settings = Settings::Load();
+                    if (!$settings->get('trigger', 'tbl_tax_genera')) {
+                        Log::genera($id, 1);
+                    }
                 }
             } else {
                 $genus_name = $_POST['genus'] ?? '';
@@ -161,7 +165,10 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
                 $result = dbi_query($sql);
                 if ($result) {
                     $id = dbi_insert_id();
-                    Log::genera($id, 0);
+                    $settings = Settings::Load();
+                    if (!$settings->get('trigger', 'tbl_tax_genera')) {
+                        Log::genera($id, 0);
+                    }
                 } else {
                     $id = 0;
                 }
@@ -201,7 +208,10 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
                         WHERE genID = ".intval($_POST['genID']);
                 $result = dbi_query($sql);
                 $id = intval($_POST['genID']);
-                Log::genera($id,1);
+                $settings = Settings::Load();
+                if (!$settings->get('trigger', 'tbl_tax_genera')) {
+                    Log::genera($id, 1);
+                }
             }
 
             $sql = "SELECT tg.genus, tg.DallaTorreIDs, tg.DallaTorreZusatzIDs, ta.author, tf.family, tsc.category

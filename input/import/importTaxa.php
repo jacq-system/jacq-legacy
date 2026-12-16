@@ -5,6 +5,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use Jacq\JsonRPCClient_v1;
 use Jacq\Services\Log;
+use Jacq\Settings;
 
 $authorMayBeEmpty = !empty($_POST['authorEmpty']);
 
@@ -640,7 +641,10 @@ if ($type==1 && !$blocked) {  // file uploaded
             $result2 = dbi_query($sql2);
             if ($result2) {
                 $taxonID = dbi_insert_id();
-                Log::species($taxonID, 0);
+                $settings = Settings::Load();
+                if (!$settings->get('trigger', 'tbl_tax_species')) {
+                    Log::species($taxonID, 0);
+                }
                 if (intval($_POST['service'])) {
                     $sqlService = "INSERT IGNORE INTO tbl_nom_service_names SET
                                     taxonID = '$taxonID',

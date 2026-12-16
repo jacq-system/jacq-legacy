@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 $requestType = $_REQUEST['typ'] ?? '';
 $requestType = is_string($requestType) && in_array($requestType, array('', 'a', 's', 'v', 'sv', 'f', 'sf'), true) ? $requestType : '';
@@ -47,6 +48,7 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
             $lock = "";
         }
 
+        $settings = Settings::Load();
         if (intval($_POST['ID'])) {
             $id = intval($_POST['ID']);
             if (strlen(trim($_POST['author'])) > 0) {
@@ -57,7 +59,9 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
                          $lock
                         WHERE authorID = " . intval($_POST['ID']);
                 $result = dbi_query($sql);
-                Log::authors($id, 1);
+                if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                    Log::authors($id, 1);
+                }
             }
         } else {
             $sql = "INSERT INTO tbl_tax_authors SET
@@ -67,7 +71,9 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
             $result = dbi_query($sql);
             if ($result) {
                 $id = dbi_insert_id();
-                Log::authors($id, 0);
+                if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                    Log::authors($id, 0);
+                }
             } else {
                 $id = 0;
             }

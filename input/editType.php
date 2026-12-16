@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 function makeSammler($search, $x, $y, $nr)
 {
@@ -164,7 +165,10 @@ if (!empty($_POST['submitUpdate']) && Permission::has('type')) {
     }
     if ($result) {
         $id = ($_POST['typecollID']) ? intval($_POST['typecollID']) : dbi_insert_id();
-        Log::typecollections($id,$updated);
+        $settings = Settings::Load();
+        if (!$settings->get('trigger', 'tbl_tax_typecollections')) {
+            Log::typecollections($id, $updated);
+        }
         echo "<script>\n"
            . "  window.opener.document.f.reload.click()\n"
            . "  self.close()\n"
