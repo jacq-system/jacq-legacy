@@ -82,8 +82,14 @@
  * ),
  * )
  */
-require_once('inc/jsonRPCServer.php');
-require_once('inc/variables.php');
+require_once __DIR__ . '/inc/jsonRPCServer.php';
+require_once __DIR__ . '/inc/variables.php';
+
+/**
+ * included via inc/variables.php
+ *
+ * @var array $options db host, user, password and name and serviceTaxamatch
+ */
 
 /**
  * anonymous function for automatic class loading

@@ -16,7 +16,8 @@ class NameParser {
     /**
      * initialize the NameParser component
      */
-    public function __construct() {
+    public function __construct()
+    {
         global $options;
         
         try {
@@ -46,7 +47,8 @@ class NameParser {
      * @param string $name
      * @return string
      */
-    public function parse($name) {
+    public function parse($name)
+    {
         // only ask service if connected
         if( $this->m_connected ) {
             // prepare query for service
@@ -58,12 +60,12 @@ class NameParser {
             $response = json_decode($response, true);
 
             // check for valid response
-            if( is_array($response) &&
+            if (is_array($response) &&
                 isset($response['scientificName']) &&
                 is_array($response['scientificName'])
             ) {
                 // check if name was successfully parsed
-                if( $response['scientificName']['parsed'] == true ) {
+                if ($response['scientificName']['parsed']) {
                     $name = $response['scientificName']['normalized'];
                 }
             }

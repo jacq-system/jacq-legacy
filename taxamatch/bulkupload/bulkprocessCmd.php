@@ -50,7 +50,7 @@ $row = $dbLink->query("SELECT db
                        WHERE jobID = $jobID")
               ->fetch_assoc();
 
-if (substr($row['db'], 0,2) == 's_') {
+if (str_starts_with($row['db'], 's_')) {
     $database     = substr($row['db'],2);
     $withSynonyms = true;
 } else {

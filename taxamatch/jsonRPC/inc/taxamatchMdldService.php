@@ -7,7 +7,7 @@
  */
 class taxamatchMdldService {
 
-    var $registeredDataBases=array(
+    private array $registeredDataBases = array(
         'vienna' => array(
             'name'   => 'Virtual Herbarium Vienna',
             'params' => array('NearMatch'=>true,'showSy'=>'true')
@@ -55,9 +55,9 @@ class taxamatchMdldService {
     /**
      * get all possible matches against one or more chosend databases
      *
-     * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true (default is false)
-     * @param string[optional] $herbarium use this database (freud, col or faeu or all, default is freud)
+     * @param string $database
+     * @param string $searchitem
+     * @param array $params
      * @return array result of all searches
      */
     public function getMatchesService($database = '', $searchitem = '', $params = array())
@@ -68,7 +68,7 @@ class taxamatchMdldService {
         if (!isset($params['showSy'])) {
             $params['showSy'] = false;
         }
-        $params['includeCommonNames'] = (isset($params['includeCommonNames']) && $params['includeCommonNames']) ? true : false;
+        $params['includeCommonNames'] = isset($params['includeCommonNames']) && $params['includeCommonNames'];
 
         if ($database == 'vienna') {
             if ($params['showSy'] == true) {
@@ -100,8 +100,8 @@ class taxamatchMdldService {
      * get all possible matches against one or more chosend databases
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true (default is false)
-     * @param string[optional] $herbarium use this database (freud, col or faeu or all, default is freud)
+     * @param bool $withNearMatch [optional] use near_match if true (default is false)
+     * @param string $herbarium [optional] use this database (freud, col or faeu or all, default is freud)
      * @return array result of all searches
      */
     public function getMatchesMulti($searchtext, $withNearMatch = false, $herbarium = 'freud'){
@@ -137,7 +137,7 @@ class taxamatchMdldService {
      * get all possible matches against the virtual herbaria
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true
+     * @param bool $withNearMatch [optional] use near_match if true
      * @param bool $includeCommonNames include common names in response
      * @return array result of all searches
      */
@@ -152,7 +152,7 @@ class taxamatchMdldService {
      * get all possible matches against the catalogue of life
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true
+     * @param bool $withNearMatch [optional] use near_match if true
      * @return array result of all searches
      */
     public function getMatchesCol ($searchtext, $withNearMatch = false)
@@ -165,7 +165,7 @@ class taxamatchMdldService {
      * get all possible matches against the catalogue of life
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true
+     * @param bool $withNearMatch [optional] use near_match if true
      * @return array result of all searches
      */
     public function getMatchesCol2011 ($searchtext, $withNearMatch = false)
@@ -179,7 +179,7 @@ class taxamatchMdldService {
      * get all possible matches against the fauna europaea
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true
+     * @param bool $withNearMatch [optional] use near_match if true
      * @return array result of all searches
      */
     public function getMatchesFaunaEuropaea ($searchtext, $withNearMatch = false)
@@ -192,7 +192,7 @@ class taxamatchMdldService {
      * get all possible matches against the fauna europaeav2
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true
+     * @param bool $withNearMatch [optional] use near_match if true
      * @return array result of all searches
      */
     public function getMatchesFaunaEuropaeav2 ($searchtext, $withNearMatch = false)
