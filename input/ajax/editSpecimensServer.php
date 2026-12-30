@@ -4,6 +4,7 @@ require("../inc/connect.php");
 require __DIR__ . '/../vendor/autoload.php';
 
 use Jacq\DbAccess;
+use Jacq\NomService;
 use Jacq\Services\Display;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
@@ -841,15 +842,8 @@ function updateNomService($taxonID)
     $taxonID = intval($taxonID);
     $labels = array();
 
-    $rows = dbi_query("SELECT param1, provider, url_head, serviceID
-                       FROM herbar_view.view_taxon_link_service         
-                       WHERE taxonID = $taxonID")
-            ->fetch_all(MYSQLI_ASSOC);
-    foreach ($rows as $row) {
-        $labels[$row['serviceID']] = "<a href='{$row['url_head']}{$row['param1']}' title='{$row['provider']}' target='_blank'>"
-                                   . "<img src='webimages/nomService/serviceID{$row['serviceID']}_logo.png' alt='{$row['provider']}' height='30px'>"
-                                   . "</a>";
-    }
+    $nomService = new NomService();
+    $labels = $nomService->getLinks($taxonID);
 
     $sciname = Tools::getScientificName($taxonID, false, false);
     $curl = curl_init($_CONFIG['JACQ_SERVICES'] . "externalScinames/find/" . rawurlencode($sciname));
@@ -867,15 +861,8 @@ function updateNomService($taxonID)
                                     serviceID = " . intval($result['serviceID']) . ",
                                     param1    = '" . dbi_escape_string($result['match']['id']) . "',
                                     auto      = 1");
-                        $row = dbi_query("SELECT name, url_head, serviceID 
-                                          FROM tbl_nom_service 
-                                          WHERE serviceID = " . intval($result['serviceID']))
-                               ->fetch_assoc();
-                        if (!empty($row)) {
-                            $labels[$row['serviceID']] = "<a href='{$row['url_head']}{$result['match']['id']}' title='{$row['name']}' target='_blank'>"
-                                                       . "<img src='webimages/nomService/serviceID{$row['serviceID']}_logo.png' alt='{$row['name']}' height='30px'>"
-                                                       . "</a>";
-                        }
+
+                        $labels[intval($result['serviceID'])] = $nomService->getLink($taxonID, intval($result['serviceID']));
                     } elseif (!empty($result['candidates'])) {
                         dbi_query("INSERT INTO tbl_nom_service_log SET 
                                     taxonID   = $taxonID,
