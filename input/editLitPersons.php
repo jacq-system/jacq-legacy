@@ -81,10 +81,6 @@ if (isset($_GET['new'])) {
     }
     $result = dbi_query($sql);
     $p_lit_persons_ID = (intval($_POST['lit_persons_ID'])) ?: dbi_insert_id();
-    $settings = Settings::Load();
-    if (!$settings->get('trigger', 'tbl_lit_taxa')) {
-        Log::litTax($p_lit_persons_ID, $updated);
-    }
     if ($result) {
         echo "<html><head>\n"
            . "<script language=\"JavaScript\">\n"

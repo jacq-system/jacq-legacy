@@ -126,6 +126,7 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
             } else {
                 $lock = "";
             }
+            $settings = Settings::Load();
             if (intval($_POST['genID'])) {
                 $id = intval($_POST['genID']);
                 if (strlen(trim($_POST['genus']))>0 && intval($familyID)) {
@@ -139,10 +140,10 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
                              familyID = "            . makeInt($familyID).",
                              fk_taxonID = "          . makeInt($taxonID).",
                              remarks = "             . quoteString($remarks)."
-                             $lock
+                             $lock"
+                         . (($settings->get('trigger', 'tbl_tax_genera')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                             WHERE genID = '$id'";
                     $result = dbi_query($sql);
-                    $settings = Settings::Load();
                     if (!$settings->get('trigger', 'tbl_tax_genera')) {
                         Log::genera($id, 1);
                     }
@@ -161,11 +162,11 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
                          familyID = "            . makeInt($familyID).",
                          fk_taxonID = "          . makeInt($taxonID).",
                          remarks = "             . quoteString($remarks) . "
-                         $lock";
+                         $lock"
+                     . (($settings->get('trigger', 'tbl_tax_genera')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
                 $result = dbi_query($sql);
                 if ($result) {
                     $id = dbi_insert_id();
-                    $settings = Settings::Load();
                     if (!$settings->get('trigger', 'tbl_tax_genera')) {
                         Log::genera($id, 0);
                     }
@@ -201,14 +202,15 @@ if (isset($_POST['submitUpdate']) && $_POST['submitUpdate']) {
             echo "</script>\n";
         } elseif (Permission::has('dt')) {
             if (intval($_POST['genID'])) {
+                $settings = Settings::Load();
                 $sql = "UPDATE tbl_tax_genera SET
                          DallaTorreIDs = ".quoteString($_POST['DTID']).",
                          DallaTorreZusatzIDs = ".quoteString($_POST['DTZID']).",
-                         accepted = ".(($_POST['accepted']) ? "'1'" : "'0'")."
+                         accepted = ".(($_POST['accepted']) ? "'1'" : "'0'")
+                     . (($settings->get('trigger', 'tbl_tax_genera')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                         WHERE genID = ".intval($_POST['genID']);
                 $result = dbi_query($sql);
                 $id = intval($_POST['genID']);
-                $settings = Settings::Load();
                 if (!$settings->get('trigger', 'tbl_tax_genera')) {
                     Log::genera($id, 1);
                 }

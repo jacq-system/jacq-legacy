@@ -8,6 +8,7 @@ use Jacq\Services\Display;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 use Jaxon\Jaxon;
 
 $jaxon = jaxon();
@@ -178,6 +179,7 @@ if (isset($_GET['sel']) && Tools::extractID($_GET['sel']) != "NULL") {
     $p_publisherIndex  = $_POST['publisherIndex'] ?? "";
 
     if ((!empty($_POST['submitUpdate']) || !empty($_POST['submitUpdateNew']) || !empty($_POST['submitUpdateCopy'])) && Permission::has('lit')) {
+        $settings = Settings::Load();
         if (intval($_POST['citationID'])) {
             $sql = "UPDATE tbl_lit SET
                      lit_url = " . quoteString($p_url) . ",
@@ -201,7 +203,8 @@ if (isset($_GET['sel']) && Tools::extractID($_GET['sel']) != "NULL") {
                      signature = " . quoteString($p_signature) . ",
                      publ = " . (($p_publ) ? "'X'" : "NULL") . ",
                      hideScientificNameAuthors = " . $p_hideScientificNameAuthors . ",
-                     category = " . quoteString($p_category) . "
+                     category = " . quoteString($p_category)
+                 . (($settings->get('trigger', 'tbl_lit')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                     WHERE citationID = '" . intval($_POST['citationID']) . "'";
             $updated = 1;
         } else {
@@ -227,13 +230,13 @@ if (isset($_GET['sel']) && Tools::extractID($_GET['sel']) != "NULL") {
                      signature = " . quoteString($p_signature) . ",
                      publ = " . (($p_publ) ? "'X'" : "NULL") . ",
                      hideScientificNameAuthors = " . $p_hideScientificNameAuthors . ",
-                     category = " . quoteString($p_category);
+                     category = " . quoteString($p_category)
+                 . (($settings->get('trigger', 'tbl_lit')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $updated = 0;
         }
         $result = dbi_query($sql);
         if ($result) {
             $p_citationID = (intval($_POST['citationID'])) ?: dbi_insert_id();
-            $settings = Settings::Load();
             if (!$settings->get('trigger', 'tbl_lit')) {
                 Log::lit($p_citationID, $updated);
             }

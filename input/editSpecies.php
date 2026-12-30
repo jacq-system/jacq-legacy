@@ -246,6 +246,7 @@ if (isset($_GET['sel'])) {
         }
 
         if (!$blocked) {
+            $settings = Settings::Load();
             if (intval($_POST['taxonID'])) {
                 $p_taxonID = intval($_POST['taxonID']);
                 if (intval($p_rankIndex) && intval($p_genIndex)) {
@@ -268,10 +269,10 @@ if (isset($_GET['sel'])) {
                              subformaID = "          . makeInt($p_subformaIndex) . ",
                              subforma_authorID = "   . makeInt($p_subforauthorIndex) . ",
                              annotation = "          . quoteString($_POST['annotation']) . ",
-                             external = "            . (($p_external) ? 1 : 0) . "
+                             external = "            . (($p_external) ? 1 : 0)
+                         . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                             WHERE taxonID = '" . intval($_POST['taxonID']) . "'";
                     $result = dbi_query($sql);
-                    $settings = Settings::Load();
                     if (!$settings->get('trigger', 'tbl_tax_species')) {
                         Log::species($p_taxonID, 1);
                     }
@@ -310,11 +311,11 @@ if (isset($_GET['sel'])) {
                          forma_authorID = " . makeInt($p_forauthorIndex) . ",
                          subformaID = " . makeInt($p_subformaIndex) . ",
                          subforma_authorID = " . makeInt($p_subforauthorIndex) . ",
-                         annotation = " . quoteString($_POST['annotation']);
+                         annotation = " . quoteString($_POST['annotation'])
+                     . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
                 $result = dbi_query($sql);
                 if ($result) {
                     $p_taxonID = dbi_insert_id();
-                    $settings = Settings::Load();
                     if (!$settings->get('trigger', 'tbl_tax_species')) {
                         Log::species($p_taxonID, 0);
                     }

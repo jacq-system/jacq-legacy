@@ -44,19 +44,21 @@ if (!empty($_POST['submitUpdate']) && Permission::has('specim')) {
         }
     }
     if ($sw) {
+        $settings = Settings::Load();
         if (intval($_POST['ID'])) {
             $sql = "UPDATE tbl_specimens_series SET
-                     series = '" . dbi_escape_string($_POST['series']) . "'
+                     series = '" . dbi_escape_string($_POST['series']) . "'"
+                 . (($settings->get('trigger', 'tbl_specimens_series')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                     WHERE seriesID = " . intval($_POST['ID']);
             $updated = 1;
         } else {
-            $sql = "INSERT INTO tbl_specimens_series (series)
-                    VALUES ('" . dbi_escape_string($_POST['series']) . "')";
+            $sql = "INSERT INTO tbl_specimens_series SET
+                     series = '" . dbi_escape_string($_POST['series']) . "'"
+                 . (($settings->get('trigger', 'tbl_specimens_series')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $updated = 0;
         }
         $result = dbi_query($sql);
         $id = (intval($_POST['ID'])) ? intval($_POST['ID']) : dbi_insert_id();
-        $settings = Settings::Load();
         if (!$settings->get('trigger', 'tbl_specimens_series')) {
             Log::specimensSeries($id, $updated);
         }

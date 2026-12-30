@@ -17,6 +17,7 @@ use Jacq\Services\Display;
 use Jacq\Services\HybridFormula;
 use Jacq\Services\Log;
 use Jacq\Services\SpecimenImportValidation;
+use Jacq\Settings;
 use Jacq\TaxonTokenizer;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -1476,15 +1477,16 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
     $result = dbi_query("SELECT genID FROM tbl_tax_genera WHERE genus = " . quoteString($taxonParts['genus']));
     if (mysqli_num_rows($result) == 0) {
         if($insert_new_genera){
+            $settings = Settings::Load();
             // add nevertheles
             $sql = "INSERT INTO tbl_tax_genera SET
                          genus = "    . quoteString($taxonParts['genus']) . ",
                          accepted = 1,
-                         familyID = " . makeInt(INCERTAE_SEDIS_IMPORT);
+                         familyID = " . makeInt(INCERTAE_SEDIS_IMPORT)
+                    . (($settings->get('trigger', 'tbl_tax_genera')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $result = dbi_query($sql);
             if ($result) {
                 $genID = dbi_insert_id();
-                $settings = Settings::Load();
                 if (!$settings->get('trigger', 'tbl_tax_genera')) {
                     Log::genera($genID, 0);
                 }
@@ -1526,13 +1528,14 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
             $row = mysqli_fetch_array($result);
             $authorID = $row['authorID'];
         } else {
+            $settings = Settings::Load();
             dbi_query("INSERT INTO tbl_tax_authors SET
                         author = " . quoteString($taxonParts['author']) . ",
                         locked = 0,
                         external = 1,
-                        externalID = " . quoteString($externalID));
+                        externalID = " . quoteString($externalID)
+                      . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : ""));
             $authorID = dbi_insert_id();
-            $settings = Settings::Load();
             if (!$settings->get('trigger', 'tbl_tax_authors')) {
                 Log::authors($authorID, 0);
             }
@@ -1566,13 +1569,14 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
             $row = mysqli_fetch_array($result);
             $subauthorID = $row['authorID'];
         } else {
+            $settings = Settings::Load();
             dbi_query("INSERT INTO tbl_tax_authors SET
                         author = " . quoteString($taxonParts['subauthor']) . ",
                         locked = 0,
                         external = 1,
-                        externalID = " . quoteString($externalID));
+                        externalID = " . quoteString($externalID)
+                     . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : ""));
             $subauthorID = dbi_insert_id();
-            $settings = Settings::Load();
             if (!$settings->get('trigger', 'tbl_tax_authors')) {
                 Log::authors($subauthorID, 0);
             }
@@ -1588,7 +1592,8 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
              tax_rankID = " . makeInt($taxonParts['rank'] + 1) . ",
              locked = 0,
              external = 1,
-             externalID = " . makeInt($externalID);
+             externalID = " . makeInt($externalID)
+         . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
     switch ($taxonParts['rank']) {
         case 1:
             if ($subepithetID) $sql .= ", subspeciesID = $subepithetID";

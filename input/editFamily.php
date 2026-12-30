@@ -66,7 +66,8 @@ if (!empty($_POST['submitUpdate'])) {
                 $sql = "UPDATE tbl_tax_families SET
                          family = " . quoteString($_POST['family']) . ",
                          categoryID = " . makeInt($_POST['category']) . "
-                         $lock
+                         $lock"
+                     . (($settings->get('trigger', 'tbl_tax_families')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                         WHERE familyID = '" . intval($_POST['ID']) . "'";
                 $result = dbi_query($sql);
                 if (!$settings->get('trigger', 'tbl_tax_families')) {
@@ -77,7 +78,8 @@ if (!empty($_POST['submitUpdate'])) {
             $sql = "INSERT INTO tbl_tax_families SET
                      family = " . quoteString($_POST['family']) . ",
                      categoryID = " . makeInt($_POST['category']) . "
-                     $lock";
+                     $lock"
+                 . (($settings->get('trigger', 'tbl_tax_families')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $result = dbi_query($sql);
             if ($result) {
                 $id = dbi_insert_id();

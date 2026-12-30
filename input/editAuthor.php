@@ -56,7 +56,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
                          author = " . quoteString($_POST['author']) . ",
                          Brummit_Powell_full = " . quoteString($bpf) . ",
                          external = " . ((!empty($_POST['external'] ?? 0)) ? 1 : 0) . "
-                         $lock
+                         $lock"
+                     . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                         WHERE authorID = " . intval($_POST['ID']);
                 $result = dbi_query($sql);
                 if (!$settings->get('trigger', 'tbl_tax_authors')) {
@@ -67,7 +68,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
             $sql = "INSERT INTO tbl_tax_authors SET
                      author = " . quoteString($_POST['author']) . ",
                      Brummit_Powell_full = " . quoteString($bpf) . "
-                     $lock";
+                     $lock"
+                 . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $result = dbi_query($sql);
             if ($result) {
                 $id = dbi_insert_id();

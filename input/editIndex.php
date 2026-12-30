@@ -120,11 +120,13 @@ if (isset($_GET['new'])) {
         $taxonID    = (strlen(trim($_POST['taxon'])) > 0) ? intval($_POST['taxonIndex']) : 0;
         $citationID = (strlen(trim($_POST['citation'])) > 0) ? intval($_POST['citationIndex']) : 0;
         if ($taxonID && $citationID) {
-            $sql_data = "taxonID = " . makeInt($taxonID) . ",
-                         citationID = " . makeInt($citationID) . ",
-                         paginae = " . quoteString($p_paginae) . ",
-                         figures = " . quoteString($p_figures) . ",
-                         annotations=" . quoteString($p_annotations);
+            $settings = Settings::Load();
+            $sql_data = "taxonID = "     . makeInt($taxonID) . ",
+                         citationID = "  . makeInt($citationID) . ",
+                         paginae = "     . quoteString($p_paginae) . ",
+                         figures = "     . quoteString($p_figures) . ",
+                         annotations = " . quoteString($p_annotations)
+                      . (($settings->get('trigger', 'tbl_tax_index')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             if (intval($p_taxindID)) {
                 $sql = "UPDATE tbl_tax_index SET
                          $sql_data
@@ -137,7 +139,6 @@ if (isset($_GET['new'])) {
             $result = dbi_query($sql);
             if ($result) {
                 $id = (intval($p_taxindID)) ?: dbi_insert_id();
-                $settings = Settings::Load();
                 if (!$settings->get('trigger', 'tbl_tax_index')) {
                     Log::index($id, $updated);
                 }
