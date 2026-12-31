@@ -75,7 +75,7 @@ class NomService
         return "";
     }
 
-    private function queryService(int $serviceID, array $taxonParts)
+    private function queryService(int $serviceID, array $taxonParts): array
     {
         $res = ['param1' => 0, 'param2' => null];
         switch ($serviceID) {
@@ -99,17 +99,22 @@ class NomService
                     );
                     if ($response->getStatusCode() == 200) {
                         $data = json_decode($response->getBody()->getContents(), true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
-                        if (!empty($data['taxon']['scientific_name']) && $equal = $data['taxon']['scientific_name'] == $taxonParts['scinameNoAuthor']) {
-                            $res = [
-                                'param1' => $data['taxon']['sis_id'],
-                                'param2' => $data['assessments'][0]['red_list_category_code']
-                            ];
-                            $db->query("INSERT INTO tbl_nom_service_names SET 
-                                         taxonID   = {$taxonParts['taxonID']},
-                                         serviceID = $serviceID,
-                                         param1    = '{$res['param1']}',
-                                         param2    = '{$res['param2']}',
-                                         auto      = 1");
+                        if (!empty($data['taxon']['scientific_name']) && $data['taxon']['scientific_name'] == $taxonParts['scinameNoAuthor'] && !empty($data['assessments'])) {
+                            foreach ($data['assessments'] as $assessment) {
+                                if (!empty($assessment['red_list_category_code'])) {
+                                    $res = [
+                                        'param1' => $data['taxon']['sis_id'],
+                                        'param2' => $assessment['red_list_category_code']
+                                    ];
+                                    $db->query("INSERT INTO tbl_nom_service_names SET 
+                                                 taxonID   = {$taxonParts['taxonID']},
+                                                 serviceID = $serviceID,
+                                                 param1    = '{$res['param1']}',
+                                                 param2    = '{$res['param2']}',
+                                                 auto      = 1");
+                                    break;
+                                }
+                            }
                         }
                     }
                 } catch (GuzzleException $e) {

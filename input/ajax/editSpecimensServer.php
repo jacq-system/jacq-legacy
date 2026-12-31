@@ -840,7 +840,6 @@ function updateNomService($taxonID)
     global $response, $_CONFIG;
 
     $taxonID = intval($taxonID);
-    $labels = array();
 
     $nomService = new NomService();
     $labels = $nomService->getLinks($taxonID);
