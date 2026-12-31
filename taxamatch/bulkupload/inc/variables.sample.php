@@ -10,5 +10,4 @@ $options['dbpass'] = "password";    // password
 /**
  * JSON-RPC taxamatch service
  */
-$options['serviceTaxamatch'] = 'http://131.130.131.9/taxamatch/json_rpc_taxamatchMdld.php';               // NHM
-//$options['serviceTaxamatch'] = 'http://localhost/taxamatch/trunk/jsonRPC/json_rpc_taxamatchMdld.php';       // BP
+$options['serviceTaxamatch'] = 'https://access.jacq.org/taxamatch/jsonRPC/json_rpc_taxamatchMdld.php';

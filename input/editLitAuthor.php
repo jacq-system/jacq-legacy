@@ -6,6 +6,7 @@ require __DIR__ . '/vendor/autoload.php';
 use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -41,22 +42,27 @@ if (!empty($_POST['submitUpdate']) && Permission::has('litAuthor')) {
     }
 
     if ($sw) {
+        $settings = Settings::Load();
         if ($id) {
             $sql = "UPDATE tbl_lit_authors SET
                      autor = " . quoteString($autor) . ",
-                     autorsystbot = " . quoteString($autorsystbot) . "
+                     autorsystbot = " . quoteString($autorsystbot)
+                 . (($settings->get('trigger', 'tbl_lit_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                     WHERE autorID = $id";
             $updated = 1;
         } else {
             $sql = "INSERT INTO tbl_lit_authors SET
                      autor = " . quoteString($autor) . ",
-                     autorsystbot = " . quoteString($autorsystbot);
+                     autorsystbot = " . quoteString($autorsystbot)
+                 . (($settings->get('trigger', 'tbl_lit_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $updated = 0;
         }
         $result = dbi_query($sql);
         if ($result) {
             $id = ($id) ?: dbi_insert_id();
-            Log::litAuthors($id, $updated);
+            if (!$settings->get('trigger', 'tbl_lit_authors')) {
+                Log::litAuthors($id, $updated);
+            }
             echo "<script language=\"JavaScript\">\n";
             if ($_REQUEST['typ'] == "a") {
                 echo "  window.opener.document.f.autorIndex.value = $id;\n";

@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -260,12 +261,18 @@ function UpdateCommonName(&$_dvar)
                         WHERE com.common_id = '{$_dvar['common_nameIndex']}'");
 
     if ($result && $row = mysqli_fetch_array($result)) {
+        $settings = Settings::Load();
 		$_dvar['nameIndex'] = $row['name_id'];
-		$result = dbi_query("UPDATE {$dbprefix}tbl_name_names SET transliteration_id = '{$_dvar['transliterationIndex']}' WHERE name_id = '{$_dvar['nameIndex']}'");
+		$result = dbi_query("UPDATE {$dbprefix}tbl_name_names SET 
+                               transliteration_id = '{$_dvar['transliterationIndex']}'"
+                           . (($settings->get('trigger', 'tbl_name_names')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                             WHERE name_id = '{$_dvar['nameIndex']}'");
 		if(!$result){
 			return array("mysql error Update Transliteration: " . $dbLink->error, 0);
 		}
-		Log::namesCommonName($_dvar['nameIndex'], 1);
+        if (!$settings->get('trigger', 'tbl_name_names')) {
+            Log::namesCommonName($_dvar['nameIndex'], 1);
+        }
 	}
 	return array(0, "Successfully updated");
 }

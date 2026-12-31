@@ -214,7 +214,8 @@ function scanServer(int $server_id)
 {
     global $dbLnk, $options;
 
-    $imageDef = $dbLnk->query("SELECT id.source_id_fk, id.img_coll_short, id.HerbNummerNrDigits, id.imgserver_type, id.imgserver_url, id.`key`, iiif.manifest_backend
+    $imageDef = $dbLnk->query("SELECT id.source_id_fk, id.img_coll_short, id.HerbNummerNrDigits, id.imgserver_type, id.imgserver_url, id.jacqInterfaceUrl, id.`key`, 
+                                iiif.manifest_backend
                                FROM `tbl_img_definition` id
                                 LEFT JOIN herbar_pictures.iiif_definition iiif ON iiif.source_id_fk = id.source_id_fk 
                                WHERE id.`img_def_ID` = $server_id")
@@ -247,14 +248,15 @@ function scanServer(int $server_id)
     $status = ['transferred' => 0, 'inserted' => 0, 'recheck' => 0, 'new' => 0, 'newwkrypt' => 0, 'offimages' => 0, 'linked' => 0];
 
     // transfer all image identifiers from server to database
-    switch ($imageDef['imgserver_type']) {
-        case "djatoka":
-            if (!empty($imageDef['manifest_backend']) && substr($imageDef['manifest_backend'],0,5) == 'POST:') {
-                $url = substr($imageDef['manifest_backend'],5);
-            } else {
-                $url = $imageDef['imgserver_url'] . 'jacq-servlet/ImageServer';
-            }
-
+//    switch ($imageDef['imgserver_type']) {
+//        case "djatoka":
+//            if (!empty($imageDef['manifest_backend']) && substr($imageDef['manifest_backend'],0,5) == 'POST:') {
+//                $url = substr($imageDef['manifest_backend'],5);
+//            } else {
+//                $url = $imageDef['imgserver_url'] . 'jacq-servlet/ImageServer';
+//            }
+    if (!empty($imageDef['jacqInterfaceUrl'])) {
+            $url = $imageDef['jacqInterfaceUrl'];
             $client = new Client(['timeout' => 30]);
 
             // cycle through all possible first parts of picture filenames, get possible pictures from the picture-server and process them
@@ -338,10 +340,15 @@ function scanServer(int $server_id)
             }
             echo $status['transferred'] . " image identifiers transferred from server\n"
                . $status['inserted'] . " new image identifiers inserted into database\n";
-            break;
-        default:
+
+
+    } else {
             echo "wrong server type, no image identifiers transferred\n";
-            break;
+
+//            break;
+//        default:
+//            echo "wrong server type, no image identifiers transferred\n";
+//            break;
     }
     // try to extract the HerbNumber of the filename
     $images = $dbLnk->query("SELECT id, filename

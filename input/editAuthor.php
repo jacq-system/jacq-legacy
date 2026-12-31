@@ -7,6 +7,10 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
+
+$requestType = $_REQUEST['typ'] ?? '';
+$requestType = is_string($requestType) && in_array($requestType, array('', 'a', 's', 'v', 'sv', 'f', 'sf'), true) ? $requestType : '';
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -44,6 +48,7 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
             $lock = "";
         }
 
+        $settings = Settings::Load();
         if (intval($_POST['ID'])) {
             $id = intval($_POST['ID']);
             if (strlen(trim($_POST['author'])) > 0) {
@@ -51,20 +56,26 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
                          author = " . quoteString($_POST['author']) . ",
                          Brummit_Powell_full = " . quoteString($bpf) . ",
                          external = " . ((!empty($_POST['external'] ?? 0)) ? 1 : 0) . "
-                         $lock
+                         $lock"
+                     . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                         WHERE authorID = " . intval($_POST['ID']);
                 $result = dbi_query($sql);
-                Log::authors($id, 1);
+                if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                    Log::authors($id, 1);
+                }
             }
         } else {
             $sql = "INSERT INTO tbl_tax_authors SET
                      author = " . quoteString($_POST['author']) . ",
                      Brummit_Powell_full = " . quoteString($bpf) . "
-                     $lock";
+                     $lock"
+                 . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $result = dbi_query($sql);
             if ($result) {
                 $id = dbi_insert_id();
-                Log::authors($id, 0);
+                if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                    Log::authors($id, 0);
+                }
             } else {
                 $id = 0;
             }
@@ -75,7 +86,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
         if ($bpf) $ret .= chr(194) . chr(183) . " [" . Tools::replaceNewline($bpf) . "]";
 
         echo "<script language=\"JavaScript\">\n";
-        switch ($_REQUEST['typ']) {
+        echo "  if (window.opener && !window.opener.closed && window.opener.document.f) {\n";
+        switch ($requestType) {
             case 's':  echo "  window.opener.document.f.subauthor.value = \"" . addslashes($ret) . "\";\n";
                        echo "  window.opener.document.f.subauthorIndex.value = $id;\n";
                        break;
@@ -94,7 +106,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
             default:   echo "  window.opener.document.f.author.value = \"" . addslashes($ret) . "\";\n";
                        echo "  window.opener.document.f.authorIndex.value = $id;\n";
         }
-        echo "  window.opener.document.f.reload.click()\n";
+        echo "    if (window.opener.document.f.reload) window.opener.document.f.reload.click();\n";
+        echo "  }\n";
         echo "  self.close()\n";
         echo "</script>\n";
         echo "</body>\n</html>\n";
@@ -142,10 +155,10 @@ if ($row['external']) {
 if (Permission::has('author') && (!Tools::isLocked('tbl_tax_authors', $row['authorID']) || Permission::mayUnlock('tbl_tax_authors'))) {
     $text = ($row['authorID']) ? " Update " : " Insert ";
     $cf->buttonSubmit(9, 10, "submitUpdate", $text);
-    $cf->buttonJavaScript(21, 10, " New ", "self.location.href='editAuthor.php?sel=0&typ=" . $_REQUEST['typ'] . "'");
+    $cf->buttonJavaScript(21, 10, " New ", "self.location.href='editAuthor.php?sel=0&typ=" . $requestType . "'");
 }
 
-echo "<input type=\"hidden\" name=\"typ\" value=\"".$_REQUEST['typ']."\">\n";
+echo "<input type=\"hidden\" name=\"typ\" value=\"" . htmlspecialchars($requestType, ENT_QUOTES, 'UTF-8') . "\">\n";
 
 echo "</form>\n";
 ?>

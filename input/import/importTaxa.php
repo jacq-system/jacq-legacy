@@ -5,6 +5,7 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use Jacq\JsonRPCClient_v1;
 use Jacq\Services\Log;
+use Jacq\Settings;
 
 $authorMayBeEmpty = !empty($_POST['authorEmpty']);
 
@@ -552,6 +553,7 @@ if ($type==1 && !$blocked) {  // file uploaded
     echo count($data) . " entries are to be imported<br>\n";
     echo "<table border='1'>\n";
 
+    $settings = Settings::Load();
     for ($i = 0; $i < count($data); $i++) {
         $sql1 = "SELECT taxonID
                  FROM tbl_tax_species
@@ -561,7 +563,8 @@ if ($type==1 && !$blocked) {  // file uploaded
         $sql2 = "INSERT INTO tbl_tax_species SET
                   genID = '" . intval($data[$i]['genID']) . "',
                   speciesID = '" . intval($data[$i]['speciesID']) . "',
-                  authorID = '" . intval($data[$i]['authorID']) . "'";
+                  authorID = '" . intval($data[$i]['authorID']) . "'"
+              . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
         switch ($data[$i]['rank']) {
             case "subsp.":  $sql1 .= "AND subspeciesID = '" . intval($data[$i]['subspeciesID']) . "'
                                       AND varietyID IS NULL AND variety_authorID IS NULL
@@ -640,7 +643,9 @@ if ($type==1 && !$blocked) {  // file uploaded
             $result2 = dbi_query($sql2);
             if ($result2) {
                 $taxonID = dbi_insert_id();
-                Log::species($taxonID, 0);
+                if (!$settings->get('trigger', 'tbl_tax_species')) {
+                    Log::species($taxonID, 0);
+                }
                 if (intval($_POST['service'])) {
                     $sqlService = "INSERT IGNORE INTO tbl_nom_service_names SET
                                     taxonID = '$taxonID',

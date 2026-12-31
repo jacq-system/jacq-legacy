@@ -9,6 +9,7 @@ use Jacq\Services\Display;
 use Jacq\Services\Log;
 use Jacq\Services\Tools;
 use Jacq\Services\Permission;
+use Jacq\Settings;
 use Jaxon\Jaxon;
 
 $jaxon = jaxon();
@@ -73,12 +74,14 @@ if (isset($_GET['new'])) {
         $p_sourceLit = $p_sourceLitIndex = $p_et_al = $p_timestamp = $p_user = "";
     }
 } elseif (!empty($_POST['submitUpdate']) && Permission::has('lit')) {
+    $settings = Settings::Load();
     $annotations = $_POST['annotations'];
     $sqldata = "taxonID = '" . intval($_POST['taxonIndex']) . "',
                 acc_taxon_ID = '" . intval($_POST['taxonAccIndex']) . "',
                 citationID = " . Tools::extractID($_POST['citation']) . ",
                 annotations = " . $db->quoteString($annotations) . ",
-                userID = '" . intval($_SESSION['uid']) . "'";
+                userID = '" . intval($_SESSION['uid']) . "'"
+             . (($settings->get('trigger', 'tbl_lit_taxa')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
     if ($_POST['source'] == 'literature') {
         $sqldata .= ", source = 'literature',
                        source_citationID = '" . intval($_POST['sourceLitIndex']) . "',
@@ -101,8 +104,10 @@ if (isset($_GET['new'])) {
         $updated = 0;
     }
     $result = $db->queryCatch($sql);
-        $p_lit_tax_ID = (intval($_POST['lit_tax_ID'])) ?: $db->insert_id;
+    $p_lit_tax_ID = (intval($_POST['lit_tax_ID'])) ?: $db->insert_id;
+    if (!$settings->get('trigger', 'tbl_lit_taxa')) {
         Log::litTax($p_lit_tax_ID, $updated);
+    }
     if ($result) {
         echo "<html lang='en'><head>\n"
            . "<script language=\"JavaScript\">\n"

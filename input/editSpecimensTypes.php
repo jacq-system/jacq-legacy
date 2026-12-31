@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 function makeCollector($row)
 {
@@ -123,12 +124,14 @@ if (isset($_GET['new'])) {
 
     if (!empty($_POST['submitUpdate']) && Permission::has('specimensTypes')) {
         if (Tools::extractID($p_taxon) != "NULL" && Tools::extractID($p_specimen) != "NULL") {
+            $settings = Settings::Load();
             $sql_data = "taxonID = " . Tools::extractID($p_taxon) . ",
                          specimenID = " . Tools::extractID($p_specimen) . ",
                          typusID = " . makeInt($p_typus) . ",
                          typified_by_Person = '" . dbi_escape_string($p_typified_by) . "',
                          typified_Date = '" . dbi_escape_string($p_typified_date) . "',
-                         annotations = " . quoteString($p_annotations);
+                         annotations = " . quoteString($p_annotations)
+                      . (($settings->get('trigger', 'tbl_specimens_types')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             if (intval($p_specimens_types_ID)) {
                 $sql = "UPDATE tbl_specimens_types SET
                          $sql_data
@@ -141,7 +144,9 @@ if (isset($_GET['new'])) {
             $result = dbi_query($sql);
             if ($result) {
                 $id = (intval($p_specimens_types_ID)) ?: dbi_insert_id();
-                Log::specimensTypes($id, $updated);
+                if (!$settings->get('trigger', 'tbl_specimens_types')) {
+                    Log::specimensTypes($id, $updated);
+                }
                 echo "<script language=\"JavaScript\">\n"
                    . "  window.opener.document.f.reload.click()\n"
                    . "  self.close()\n"

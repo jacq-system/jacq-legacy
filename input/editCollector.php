@@ -6,6 +6,7 @@ require __DIR__ . '/vendor/autoload.php';
 use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -62,6 +63,7 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
         $sw = false;
     }
     if ($sw) {
+        $settings = Settings::Load();
         $sql = "";
         if (intval($_POST['ID'])) {
             if ($right_collUpd) {
@@ -71,7 +73,8 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
                          VIAF_ID = "       . quoteString($_POST['VIAF_ID']) . ",
                          WIKIDATA_ID = "   . quoteString($_POST['WIKIDATA_ID']) . ",
                          ORCID = "         . quoteString($_POST['ORCID']) . ",
-                         Bloodhound_ID = " . quoteString($_POST['Bionomia']) . "
+                         Bloodhound_ID = " . quoteString($_POST['Bionomia'])
+                     . (($settings->get('trigger', 'tbl_collector')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                         WHERE SammlerID = '" . intval($_POST['ID']) . "'";
             }
             $updated = 1;
@@ -83,14 +86,17 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
                          VIAF_ID = "       . quoteString($_POST['VIAF_ID']) . ",
                          WIKIDATA_ID = "   . quoteString($_POST['WIKIDATA_ID']) . ",
                          ORCID = "         . quoteString($_POST['ORCID']) . ",
-                         Bloodhound_ID = " . quoteString($_POST['Bionomia']);
+                         Bloodhound_ID = " . quoteString($_POST['Bionomia'])
+                     . (($settings->get('trigger', 'tbl_collector')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             }
             $updated = 0;
         }
         if ($sql) {
             $result = dbi_query($sql);
             $id = ($_POST['ID']) ? intval($_POST['ID']) : dbi_insert_id();
-            Log::collector($id, $updated);
+            if (!$settings->get('trigger', 'tbl_collector')) {
+                Log::collector($id, $updated);
+            }
         } else {
             $id = intval($_POST['ID']);
         }
@@ -121,10 +127,13 @@ $row = mysqli_fetch_array($result);
 $cf = new Cssf();
 
 echo "<input type=\"hidden\" name=\"ID\" value=\"".($row['SammlerID'] ?? '')."\">\n";
+if (!empty($row['SammlerID'])) {
+    $cf->label(2, 0.5, "&lowast;", "list_log_collector.php?sel=" . intval($row['SammlerID']) . "\" target=\"_blank", "log");
+}
 $cf->label(7,0.5,"ID");
 $cf->text(7,0.5,"&nbsp;".(($row['SammlerID']) ?? "new"));
 $cf->label(7,2,"Collector");
-$cf->inputText(7,2,15,"Sammler", ($row['Sammler'] ?? ''),50);
+$cf->inputText(7,2,15,"Sammler", ($row['Sammler'] ?? ''),250);
 $cf->label(6.5,4.5,"HUH","javascript:showExternal(document.f.HUH_ID)");
 $cf->inputText(7,4.5,50,"HUH_ID", ($row['HUH_ID'] ?? ''),200);
 $cf->label(7,6.5,"VIAF","javascript:showExternal(document.f.VIAF_ID)");

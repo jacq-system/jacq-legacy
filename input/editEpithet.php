@@ -7,6 +7,9 @@ use Jacq\Cssf;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
 
+$requestType = $_REQUEST['typ'] ?? '';
+$requestType = is_string($requestType) && in_array($requestType, array('', 'e', 's', 'v', 'sv', 'f', 'sf'), true) ? $requestType : '';
+
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
 <html>
@@ -52,7 +55,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('epithet') && (Permission:
         $id = ($_POST['ID']) ? intval($_POST['ID']) : dbi_insert_id();
 
         echo "<script language=\"JavaScript\">\n";
-        switch ($_REQUEST['typ']) {
+        echo "  if (window.opener && !window.opener.closed && window.opener.document.f) {\n";
+        switch ($requestType) {
             case 's':  echo "  window.opener.document.f.subspecies.value = \"" . addslashes($_POST['epithet']) . "\";\n";
                        echo "  window.opener.document.f.subspeciesIndex.value = $id;\n";
                        break;
@@ -71,7 +75,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('epithet') && (Permission:
             default:   echo "  window.opener.document.f.species.value = \"" . addslashes($_POST['epithet']) . "\";\n";
                        echo "  window.opener.document.f.speciesIndex.value = $id;\n";
         }
-        echo "  window.opener.document.f.reload.click()\n";
+        echo "    if (window.opener.document.f.reload) window.opener.document.f.reload.click();\n";
+        echo "  }\n";
         echo "  self.close()\n";
         echo "</script>\n";
         echo "</body>\n</html>\n";
@@ -116,10 +121,10 @@ if ($row['external']) {
 if (Permission::has('epithet') && (!Tools::isLocked('tbl_tax_epithets', $row['epithetID']) || Permission::mayUnlock('tbl_tax_epithets'))) {
     $text = ($row['epithetID']) ? " Update " : " Insert ";
     $cf->buttonSubmit(2, 6, "submitUpdate",$text);
-    $cf->buttonJavaScript(15, 6, " New ", "self.location.href='editEpithet.php?sel=0&typ=" . $_REQUEST['typ'] . "'");
+    $cf->buttonJavaScript(15, 6, " New ", "self.location.href='editEpithet.php?sel=0&typ=" . $requestType . "'");
 }
 
-echo "<input type=\"hidden\" name=\"typ\" value=\"".$_REQUEST['typ']."\">\n";
+echo "<input type=\"hidden\" name=\"typ\" value=\"" . htmlspecialchars($requestType, ENT_QUOTES, 'UTF-8') . "\">\n";
 
 echo "</form>\n";
 ?>

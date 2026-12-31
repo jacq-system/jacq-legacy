@@ -1,6 +1,10 @@
 <?php
 
 const INCERTAE_SEDIS_IMPORT = 3449;
+const IMPORT_SPECIMENS_MAX_FILE_SIZE = 8000000;
+const IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY = 'import_specimens_pending_input';
+const IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY = 'import_specimens_pending_herb_confirmation';
+const IMPORT_SPECIMENS_PROCESS_SESSION_KEY = 'import_specimens_process';
 
 session_start();
 set_time_limit(0);
@@ -9,7 +13,11 @@ require_once __DIR__ . '/../vendor/autoload.php';
 
 use Jacq\Autocomplete;
 use Jacq\JsonRPCClient_v1;
+use Jacq\Services\Display;
+use Jacq\Services\HybridFormula;
 use Jacq\Services\Log;
+use Jacq\Services\SpecimenImportValidation;
+use Jacq\Settings;
 use Jacq\TaxonTokenizer;
 use PhpOffice\PhpSpreadsheet\Spreadsheet;
 use PhpOffice\PhpSpreadsheet\IOFactory;
@@ -26,14 +34,383 @@ use PhpOffice\PhpSpreadsheet\Style\Fill;
  * @param string[optional] $enclosure sets the field enclosure character (default: ")
  * @return array|bool array of elements or "false" if too short
  */
+function normalizeImportText($value)
+{
+    $value = (string)$value;
+    if ($value === '' || mb_check_encoding($value, 'UTF-8')) {
+        return $value;
+    }
+
+    $sourceEncoding = mb_detect_encoding($value, array('Windows-1252', 'ISO-8859-1'), true);
+    return mb_convert_encoding($value, 'UTF-8', $sourceEncoding ?: 'Windows-1252');
+}
+
 function parseLine($handle, $minNumOfParts=2, $delimiter=';', $enclosure='"')
 {
     $parts = fgetcsv($handle, 4096, $delimiter, $enclosure, '\\');
+    if ($parts !== false) {
+        $parts = array_map('normalizeImportText', $parts);
+    }
     if (!empty($parts) && count($parts) >= $minNumOfParts) {
         return $parts;
     } else {
         return false;
     }
+}
+
+function detectImportEncoding($inputPath)
+{
+    $content = @file_get_contents($inputPath);
+    if ($content === false) {
+        return '';
+    }
+    if (mb_check_encoding($content, 'UTF-8')) {
+        return 'UTF-8';
+    }
+
+    return mb_detect_encoding($content, array('Windows-1252', 'ISO-8859-1'), true) ?: '';
+}
+
+function convertImportFileToUtf8($sourcePath, $sourceEncoding, &$targetPath, &$error = '')
+{
+    if (!in_array($sourceEncoding, array('Windows-1252', 'ISO-8859-1'), true)) {
+        $error = 'Only Windows-1252 and ISO-8859-1 files can be converted automatically.';
+        return false;
+    }
+
+    $content = @file_get_contents($sourcePath);
+    if ($content === false) {
+        $error = 'Could not read the file selected for conversion.';
+        return false;
+    }
+
+    $targetPath = tempnam(sys_get_temp_dir(), 'imp_utf8_');
+    if ($targetPath === false || @file_put_contents($targetPath, mb_convert_encoding($content, 'UTF-8', $sourceEncoding)) === false) {
+        if ($targetPath !== false) {
+            @unlink($targetPath);
+        }
+        $error = 'Could not create the UTF-8 converted file.';
+        return false;
+    }
+
+    return true;
+}
+
+function clearPendingImportInput()
+{
+    if (!empty($_SESSION[IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY]['path'])) {
+        $path = $_SESSION[IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY]['path'];
+        if (is_file($path)) {
+            @unlink($path);
+        }
+    }
+    unset($_SESSION[IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY]);
+}
+
+function storePendingImportInput($sourcePath, $inputName, $encoding, $checkGeographicAssignments, &$error = '')
+{
+    $pendingPath = tempnam(sys_get_temp_dir(), 'imp_pending_');
+    if ($pendingPath === false || !@copy($sourcePath, $pendingPath)) {
+        if ($pendingPath !== false && is_file($pendingPath)) {
+            @unlink($pendingPath);
+        }
+        $error = 'Could not retain the input file for UTF-8 conversion.';
+        return false;
+    }
+
+    clearPendingImportInput();
+    $_SESSION[IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY] = array(
+        'path' => $pendingPath,
+        'name' => (string)$inputName,
+        'encoding' => (string)$encoding,
+        'check_geographic_assignments' => !empty($checkGeographicAssignments),
+        'created_at' => time(),
+    );
+
+    return true;
+}
+
+function clearPendingImportHerbConfirmation()
+{
+    $pending = $_SESSION[IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY] ?? array();
+    if (!empty($pending['path']) && is_file($pending['path'])) {
+        @unlink($pending['path']);
+    }
+    unset($_SESSION[IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY]);
+}
+
+function storePendingImportHerbConfirmation($sourcePath, $inputName, $checkGeographicAssignments, &$error)
+{
+    $path = tempnam(sys_get_temp_dir(), 'imp_herb_');
+    if ($path === false || !@copy($sourcePath, $path)) {
+        if ($path !== false) @unlink($path);
+        $error = 'Could not retain the file for herbarium number confirmation.';
+        return false;
+    }
+    try {
+        $token = bin2hex(random_bytes(16));
+    } catch (Exception $e) {
+        @unlink($path);
+        $error = 'Could not start herbarium number confirmation.';
+        return false;
+    }
+    clearPendingImportHerbConfirmation();
+    $_SESSION[IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY] = array(
+        'path' => $path,
+        'name' => (string)$inputName,
+        'geo_check' => (bool)$checkGeographicAssignments,
+        'token' => $token,
+    );
+    return true;
+}
+
+function getImportHeaderAliases()
+{
+    return array(
+        'herbnummer' => 'HerbNummer',
+        'herbnumber' => 'HerbNummer',
+        'collectionid' => 'collectionID',
+        'collectionnumber' => 'CollNummer',
+        'status' => 'identstatusID',
+        'identificationstatus' => 'identstatusID',
+        'taxon' => 'taxonID',
+        'sammler' => 'collector',
+        'collectorteam' => 'collector',
+        'series' => 'seriesID',
+        'seriesnumber' => 'series_number',
+        'nummer' => 'Nummer',
+        'collectornumber' => 'Nummer',
+        'altnumber' => 'alt_number',
+        'alternatenumber' => 'alt_number',
+        'datum' => 'Datum',
+        'datebegin' => 'Datum',
+        'datum2' => 'Datum2',
+        'dateend' => 'Datum2',
+        'det' => 'det',
+        'identifier' => 'det',
+        'typified' => 'typified',
+        'typus' => 'typusID',
+        'taxonalt' => 'taxon_alt',
+        'identificationhistory' => 'taxon_alt',
+        'nationengl' => 'NationID',
+        'countryname' => 'NationID',
+        'provinz' => 'provinceID',
+        'province' => 'provinceID',
+        'fundort' => 'Fundort',
+        'collectinglocation' => 'Fundort',
+        'fundortengl' => 'Fundort_engl',
+        'collectinglocationengl' => 'Fundort_engl',
+        'habitat' => 'habitat',
+        'habitus' => 'habitus',
+        'bemerkungen' => 'Bemerkungen',
+        'notes' => 'Bemerkungen',
+        'coordns' => 'lat_cardinal',
+        'latdegree' => 'lat_deg',
+        'latminute' => 'lat_min',
+        'latsecond' => 'lat_sec',
+        'coordwe' => 'lon_cardinal',
+        'longdegree' => 'lon_deg',
+        'longminute' => 'lon_min',
+        'longsecond' => 'lon_sec',
+        'quadrant' => 'quadrant',
+        'quadrantsub' => 'quadrant_sub',
+        'exactness' => 'exactness',
+        'altmin' => 'altitude_min',
+        'loweraltitude' => 'altitude_min',
+        'altmax' => 'altitude_max',
+        'higheraltitude' => 'altitude_max',
+        'digitalimage' => 'digital_image',
+        'digitalimageobs' => 'digital_image_obs',
+        'observation' => 'observation',
+        'notesinternal' => 'notes_internal',
+        'internalnotes' => 'notes_internal',
+    );
+}
+
+function normalizeImportHeaderName($header)
+{
+    $header = trim((string)$header);
+    if ($header === '') {
+        return '';
+    }
+
+    $header = mb_strtolower($header, 'UTF-8');
+    return preg_replace('/[^\p{L}\p{N}]+/u', '', $header);
+}
+
+function mapImportHeaderColumns(array $headerRow, &$error = '')
+{
+    $aliases = getImportHeaderAliases();
+    $columnMap = array();
+    $reservedHeaders = array('checked', 'accessible');
+
+    foreach ($headerRow as $index => $headerText) {
+        $normalizedHeader = normalizeImportHeaderName($headerText);
+        if ($normalizedHeader === '') {
+            $error = 'The header line contains an empty column name.';
+            return array();
+        }
+        if (in_array($normalizedHeader, $reservedHeaders, true)) {
+            $error = 'The header "' . trim((string)$headerText) . '" is not allowed. checked and accessible are set only after review in the specimen import area.';
+            return array();
+        }
+        if (!isset($aliases[$normalizedHeader])) {
+            $error = 'Unknown import header "' . trim((string)$headerText) . '".';
+            return array();
+        }
+
+        $sourceKey = $aliases[$normalizedHeader];
+        if (isset($columnMap[$sourceKey])) {
+            $error = 'Duplicate header mapping for "' . trim((string)$headerText) . '".';
+            return array();
+        }
+        $columnMap[$sourceKey] = $index;
+    }
+
+    $requiredColumns = array(
+        'HerbNummer' => 'herbNumber',
+        'collectionID' => 'collectionID',
+        'taxonID' => 'taxon',
+        'collector' => 'collectorTeam',
+    );
+    foreach ($requiredColumns as $requiredColumn => $headerLabel) {
+        if (!isset($columnMap[$requiredColumn])) {
+            $error = 'The header line must contain ' . $headerLabel . '.';
+            return array();
+        }
+    }
+
+    return $columnMap;
+}
+
+function loadHeaderBasedImportRows($inputPath, &$error = '')
+{
+    $fileContent = @file_get_contents($inputPath);
+    if ($fileContent === false) {
+        $error = 'The import file could not be opened.';
+        return array();
+    }
+    $handle = @fopen($inputPath, 'rb');
+    if (!$handle) {
+        $error = 'The import file could not be opened.';
+        return array();
+    }
+
+    $headerRow = fgetcsv($handle, 4096, ';', '"', '\\');
+    if ($headerRow === false) {
+        fclose($handle);
+        $error = 'The import file does not contain a readable header line.';
+        return array();
+    }
+    $headerRow = array_map('normalizeImportText', $headerRow);
+    $expectedColumnCount = count($headerRow);
+    $columnMap = mapImportHeaderColumns($headerRow, $error);
+    if ($columnMap === array()) {
+        fclose($handle);
+        return array();
+    }
+
+    $legacyColumns = array(
+        'HerbNummer', 'collectionID', 'CollNummer', 'identstatusID', 'taxonID', 'collector', 'seriesID', 'series_number', 'Nummer', 'alt_number',
+        'Datum', 'Datum2', 'det', 'typified', 'typusID', 'taxon_alt', 'NationID', 'provinceID', 'Fundort', 'Fundort_engl',
+        'habitat', 'habitus', 'Bemerkungen', 'lat_cardinal', 'lat_deg', 'lat_min', 'lat_sec', 'lon_cardinal', 'lon_deg', 'lon_min',
+        'lon_sec', 'quadrant', 'quadrant_sub', 'exactness', 'altitude_min', 'altitude_max', 'digital_image', 'digital_image_obs', 'observation', 'notes_internal',
+    );
+
+    $rows = array();
+    $lineNumber = 1 + substr_count(substr($fileContent, 0, ftell($handle)), "\n");
+    while (true) {
+        $recordStart = ftell($handle);
+        $parts = fgetcsv($handle, 4096, ';', '"', '\\');
+        if ($parts === false) {
+            break;
+        }
+        $currentLineNumber = $lineNumber;
+        $lineNumber += substr_count(substr($fileContent, $recordStart, ftell($handle) - $recordStart), "\n");
+        $parts = array_map('normalizeImportText', $parts);
+        if (count($parts) === 1 && trim((string)$parts[0]) === '') {
+            continue;
+        }
+        if (count($parts) !== $expectedColumnCount) {
+            fclose($handle);
+            $error = 'Header/data column count mismatch on line ' . $currentLineNumber . ': header has ' . $expectedColumnCount . ' column(s), row has ' . count($parts) . '. Processing was aborted.';
+            return array();
+        }
+        foreach (array('digital_image', 'digital_image_obs', 'observation') as $flag) {
+            if (isset($columnMap[$flag]) && !SpecimenImportValidation::isValidFlag($parts[$columnMap[$flag]])) {
+                fclose($handle);
+                $flagLabel = array('digital_image' => 'digitalImage', 'digital_image_obs' => 'digitalImageObs', 'observation' => 'observation')[$flag];
+                $error = 'Invalid value for ' . $flagLabel . ' on line ' . $currentLineNumber . '. Only empty, 0 or 1 is allowed. Processing was aborted.';
+                return array();
+            }
+        }
+
+        $row = array_fill(0, count($legacyColumns), '');
+        foreach ($legacyColumns as $legacyIndex => $sourceKey) {
+            if (isset($columnMap[$sourceKey])) {
+                $row[$legacyIndex] = trim((string)$parts[$columnMap[$sourceKey]]);
+            }
+        }
+        $row['linenumber'] = $currentLineNumber;
+        $rows[] = $row;
+    }
+    fclose($handle);
+
+    return $rows;
+}
+
+function getImportHerbNumber($value)
+{
+    $pieces = explode('_', (string)$value);
+    $number = count($pieces) > 1 ? trim($pieces[1]) : trim((string)$value);
+    return preg_match('/^\s*$/u', $number) ? '' : $number;
+}
+
+/** Validate herbarium numbers, reject conflicts, and retain the first identical row. */
+function checkImportFileDuplicates(array $rows, &$duplicates, &$error, &$allHerbNumbersMissing = null)
+{
+    $duplicates = array();
+    $seen = array();
+    $uniqueRows = array();
+    $conflicts = array();
+    $missingNumbers = array();
+    $allHerbNumbersMissing = false;
+    foreach ($rows as $row) {
+        $herbNumber = getImportHerbNumber($row[0]);
+        if ($herbNumber === '') {
+            $missingNumbers[] = $row['linenumber'];
+            $uniqueRows[] = $row;
+            continue;
+        }
+        $key = mb_strtolower($herbNumber, 'UTF-8');
+        if (!isset($seen[$key])) {
+            $seen[$key] = $row;
+            $uniqueRows[] = $row;
+            continue;
+        }
+        $first = $seen[$key];
+        $firstValues = $first;
+        $rowValues = $row;
+        unset($firstValues['linenumber'], $rowValues['linenumber']);
+        if ($firstValues === $rowValues) {
+            $duplicates[] = array('herbNumber' => $row[0], 'line' => $row['linenumber'], 'keptLine' => $first['linenumber']);
+        } else {
+            $conflicts[] = 'herbNumber "' . $herbNumber . '" (lines ' . $first['linenumber'] . ' and ' . $row['linenumber'] . ')';
+        }
+    }
+    $allHerbNumbersMissing = count($rows) > 0 && count($missingNumbers) === count($rows);
+    if (($missingNumbers && !$allHerbNumbersMissing) || $conflicts) {
+        $messages = array();
+        if ($missingNumbers && !$allHerbNumbersMissing) {
+            $messages[] = 'Some rows have a herbNumber, but it is missing on line(s): ' . implode(', ', $missingNumbers) . '.';
+        }
+        if ($conflicts) {
+            $messages[] = 'The same herbNumber has different data in the file: ' . implode('; ', $conflicts) . '.';
+        }
+        $error = 'Import stopped: ' . implode(' ', $messages) . ' Correct the file and upload it again.';
+        return array();
+    }
+    return $uniqueRows;
 }
 
 function importStatusHasFlag($status, $flag)
@@ -113,7 +490,7 @@ function normalizeImportExportList($values)
     return array_values($values);
 }
 
-function buildImportValidationExportPayload($import, $status, $taxamatch, $data, $inputName)
+function buildImportValidationExportPayload($import, $status, $taxamatch, $data, $inputName, $geoWarnings = array())
 {
     $errorColumns = array(
         'no_taxa' => 4,
@@ -128,6 +505,7 @@ function buildImportValidationExportPayload($import, $status, $taxamatch, $data,
     $payload = array(
         'inputName' => (string)$inputName,
         'errors' => array_fill_keys(array_keys($errorColumns), array()),
+        'geoWarnings' => array(),
         'similar' => array(),
         'exists' => array(),
     );
@@ -164,7 +542,7 @@ function buildImportValidationExportPayload($import, $status, $taxamatch, $data,
             }
         }
 
-        if (importStatusHasFlag($status[$i], 'no_taxa') && importStatusHasFlag($status[$i], 'similar_taxa')) {
+        if (importStatusHasFlag($status[$i], 'similar_taxa') && (importStatusHasFlag($status[$i], 'no_taxa') || importStatusHasFlag($status[$i], 'ambiguous_taxa'))) {
             $searchedTaxon = trim((string)$import[$i][4]);
             if ($searchedTaxon !== '') {
                 if (!isset($payload['similar'][$searchedTaxon])) {
@@ -173,7 +551,11 @@ function buildImportValidationExportPayload($import, $status, $taxamatch, $data,
                 if (!empty($taxamatch[$i]) && is_array($taxamatch[$i])) {
                     foreach ($taxamatch[$i] as $match) {
                         if (!empty($match['taxon'])) {
-                            addImportExportUniqueValue($payload['similar'][$searchedTaxon], $match['taxon']);
+                            $label = $match['taxon'];
+                            if (importStatusHasFlag($status[$i], 'ambiguous_taxa') && !empty($match['taxonID'])) {
+                                $label .= ' <' . intval($match['taxonID']) . '>';
+                            }
+                            addImportExportUniqueValue($payload['similar'][$searchedTaxon], $label);
                         }
                     }
                 }
@@ -183,11 +565,26 @@ function buildImportValidationExportPayload($import, $status, $taxamatch, $data,
         if (importStatusHasFlag($status[$i], 'exists')) {
             addImportExportUniqueValue($payload['exists'], isset($data[$i]['HerbNummer']) ? $data[$i]['HerbNummer'] : '');
         }
+
+        if (!empty($geoWarnings[$i]) && is_array($geoWarnings[$i])) {
+            $coordinateValue = SpecimenImportValidation::formatCoordinates($data[$i]);
+            foreach ($geoWarnings[$i] as $warning) {
+                $payload['geoWarnings'][] = array(
+                    'line' => intval($import[$i]['linenumber'] ?? 0),
+                    'herbNumber' => (string)($import[$i][0] ?? ''),
+                    'country' => (string)($import[$i][16] ?? ''),
+                    'province' => (string)($import[$i][17] ?? ''),
+                    'coordinates' => $coordinateValue,
+                    'warning' => (string)$warning,
+                );
+            }
+        }
     }
 
     foreach ($payload['errors'] as $flag => $values) {
         $payload['errors'][$flag] = normalizeImportExportList($values);
     }
+    usort($payload['geoWarnings'], function ($left, $right) { return $left['line'] <=> $right['line']; });
 
     if (!empty($payload['similar'])) {
         uksort($payload['similar'], 'strnatcasecmp');
@@ -234,6 +631,169 @@ function loadImportValidationExportPayload($token)
     }
 
     return $_SESSION['importSpecimensValidationExports'][$token]['payload'];
+}
+
+function clearImportProcessContext()
+{
+    $context = $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY] ?? array();
+    if (!empty($context['input_file_path']) && is_file($context['input_file_path'])) {
+        @unlink($context['input_file_path']);
+    }
+    unset($_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]);
+}
+
+function storeImportProcessInputFile($sourcePath, $inputName, &$error)
+{
+    $path = tempnam(sys_get_temp_dir(), 'imp_proc_');
+    if ($path === false || !@copy($sourcePath, $path)) {
+        if ($path !== false) {
+            @unlink($path);
+        }
+        $error = 'Could not retain the input file for the import archive.';
+        return false;
+    }
+    try {
+        $token = bin2hex(random_bytes(16));
+    } catch (Exception $e) {
+        @unlink($path);
+        $error = 'Could not start the import process.';
+        return false;
+    }
+    $parsedPath = parse_url((string)$inputName, PHP_URL_PATH);
+    $filename = basename(is_string($parsedPath) && $parsedPath !== '' ? $parsedPath : (string)$inputName);
+    $filename = trim((string)preg_replace('/[^A-Za-z0-9._-]+/', '_', $filename), '._');
+    clearImportProcessContext();
+    $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY] = array(
+        'token' => $token,
+        'input_file_path' => $path,
+        'input_file_name' => $filename !== '' ? $filename : 'import_input.txt',
+    );
+    return true;
+}
+
+function isCurrentImportProcessToken($token)
+{
+    $context = $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY] ?? array();
+    return is_string($token) && $token !== '' && !empty($context['token']) && hash_equals($context['token'], $token);
+}
+
+function collectImportGeographicResults(array $outcomes, array $labels, array $context)
+{
+    $results = array();
+    foreach ($labels as $key => $label) {
+        foreach ($outcomes[$key] as $item) {
+            $line = $item['line'];
+            $warning = $context['geo_warnings'][$line] ?? '';
+            if ($warning === '') {
+                continue;
+            }
+            $input = $context['input_geo'][$line] ?? array();
+            $results[] = array(
+                'line' => $line,
+                'herbNumber' => $input['herbNumber'] ?? $item['herbNumber'],
+                'country' => $input['country'] ?? '',
+                'province' => $input['province'] ?? '',
+                'result' => $label,
+                'warning' => $warning,
+            );
+        }
+    }
+    usort($results, function ($left, $right) { return intval($left['line']) <=> intval($right['line']); });
+    return $results;
+}
+
+function buildImportResultsReport(array $outcomes, array $labels, array $context)
+{
+    $lines = array('Import Specimens Report', 'Generated: ' . date('Y-m-d H:i:s'));
+    if (!empty($context['input_file_name'])) {
+        $lines[] = 'Input file: ' . $context['input_file_name'];
+    }
+    if (!empty($context['without_herb_numbers'])) {
+        $lines[] = 'Import without herbarium numbers: confirmed';
+    }
+    $lines[] = 'File rows: ' . array_sum(array_map('count', $outcomes));
+    foreach ($labels as $key => $label) {
+        $lines[] = $label . ': ' . count($outcomes[$key]);
+    }
+    $geoResults = collectImportGeographicResults($outcomes, $labels, $context);
+    $lines[] = 'Geographic warning rows: ' . count($geoResults);
+    if (array_key_exists('geo_check_requested', $context) && !$context['geo_check_requested']) {
+        $lines[] = 'Geographic assignment check: not selected';
+    }
+    if ($geoResults) {
+        $lines[] = '';
+        $lines[] = 'Geographic assignment warnings';
+        $lines[] = "Line\therbNumber (input)\tcountryName (input)\tprovince (input)\tResult\tWarning";
+        foreach ($geoResults as $entry) {
+            $lines[] = implode("\t", array_map(function ($value) {
+                return str_replace(array("\r", "\n", "\t"), ' ', (string)$value);
+            }, array($entry['line'], $entry['herbNumber'], $entry['country'], $entry['province'], $entry['result'], $entry['warning'])));
+        }
+    }
+    $lines[] = '';
+    $lines[] = 'All file rows';
+    $lines[] = "Line\therbNumber (input)\tcountryName (input)\tprovince (input)\tResult\tReason\tGeographic warnings";
+    foreach ($labels as $key => $label) {
+        foreach ($outcomes[$key] as $item) {
+            $inputGeo = $context['input_geo'][$item['line']] ?? array();
+            $lines[] = implode("\t", array_map(function ($value) {
+                return str_replace(array("\r", "\n", "\t"), ' ', (string)$value);
+            }, array($item['line'], $inputGeo['herbNumber'] ?? $item['herbNumber'], $inputGeo['country'] ?? '', $inputGeo['province'] ?? '', $label, $item['reason'], $context['geo_warnings'][$item['line']] ?? '')));
+        }
+    }
+    return implode("\n", $lines) . "\n";
+}
+
+function createImportProcessArchive(&$zipPath, &$error)
+{
+    $context = $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY] ?? array();
+    if (empty($context['input_file_path']) || !is_file($context['input_file_path']) || empty($context['report_content'])) {
+        $error = 'The input file or completed import report is no longer available.';
+        return false;
+    }
+    if (!class_exists('ZipArchive')) {
+        $error = 'ZipArchive is not available on this PHP installation.';
+        return false;
+    }
+    $zipPath = tempnam(sys_get_temp_dir(), 'imp_zip_');
+    if ($zipPath === false) {
+        $error = 'Could not create a temporary ZIP file.';
+        return false;
+    }
+    $zip = new ZipArchive();
+    if ($zip->open($zipPath, ZipArchive::OVERWRITE) !== true) {
+        @unlink($zipPath);
+        $error = 'Could not create the import archive.';
+        return false;
+    }
+    $reportName = $context['input_file_name'] === 'import_report.txt' ? 'import_results.txt' : 'import_report.txt';
+    $added = $zip->addFile($context['input_file_path'], $context['input_file_name'])
+        && $zip->addFromString($reportName, $context['report_content']);
+    $closed = $zip->close();
+    if (!$added || !$closed) {
+        @unlink($zipPath);
+        $error = 'Could not write the import archive.';
+        return false;
+    }
+    return true;
+}
+
+if (isset($_POST['archive_import_process'])) {
+    $archiveError = '';
+    $archivePath = '';
+    if (!isCurrentImportProcessToken($_POST['import_process_token'] ?? '') || !createImportProcessArchive($archivePath, $archiveError)) {
+        http_response_code(400);
+        header('Content-Type: text/plain; charset=UTF-8');
+        echo $archiveError !== '' ? $archiveError : 'The import report is no longer available. Start a new import.';
+        exit;
+    }
+    header('Content-Type: application/zip');
+    header('Content-Disposition: attachment; filename="specimen_import_' . date('Ymd_His') . '.zip"');
+    header('Content-Length: ' . filesize($archivePath));
+    header('Cache-Control: private, must-revalidate');
+    readfile($archivePath);
+    @unlink($archivePath);
+    exit;
 }
 
 function styleImportExportHeader($sheet, $cellRange, $rgb)
@@ -291,6 +851,32 @@ function streamImportValidationExportWorkbook($payload)
     $errorSheet->getTabColor()->setRGB('FF0000');
     autosizeImportExportColumns($errorSheet, 'G');
 
+    $geoWarningSheet = $spreadsheet->createSheet();
+    $geoWarningSheet->setTitle('geographic warnings');
+    $geoWarningHeaders = array(
+        'A1' => 'Line',
+        'B1' => 'herbNumber (input)',
+        'C1' => 'countryName (input)',
+        'D1' => 'province (input)',
+        'E1' => 'Coordinates',
+        'F1' => 'Warning',
+    );
+    foreach ($geoWarningHeaders as $cell => $label) {
+        $geoWarningSheet->setCellValue($cell, $label);
+    }
+    styleImportExportHeader($geoWarningSheet, 'A1:F1', 'FFEF8200');
+    $row = 2;
+    foreach ($payload['geoWarnings'] as $entry) {
+        $geoWarningSheet->setCellValue('A' . $row, $entry['line']);
+        foreach (array('B' => 'herbNumber', 'C' => 'country', 'D' => 'province', 'E' => 'coordinates', 'F' => 'warning') as $column => $key) {
+            $geoWarningSheet->setCellValueExplicit($column . $row, (string)$entry[$key], \PhpOffice\PhpSpreadsheet\Cell\DataType::TYPE_STRING);
+        }
+        $row++;
+    }
+    $geoWarningSheet->freezePane('A2');
+    $geoWarningSheet->getTabColor()->setRGB('EF8200');
+    autosizeImportExportColumns($geoWarningSheet, 'F');
+
     $similarSheet = $spreadsheet->createSheet();
     $similarSheet->setTitle('Taxon not found but similar');
     $similarSheet->setCellValue('A1', 'searched taxon');
@@ -321,7 +907,7 @@ function streamImportValidationExportWorkbook($payload)
 
     $existsSheet = $spreadsheet->createSheet();
     $existsSheet->setTitle('exists');
-    $existsSheet->setCellValue('A1', 'HerbNummer');
+    $existsSheet->setCellValue('A1', 'herbNumber');
     styleImportExportHeader($existsSheet, 'A1', 'FF4F81BD');
     $row = 2;
     foreach ($payload['exists'] as $herbNummer) {
@@ -364,6 +950,13 @@ if (!empty($_POST['export_validation'])) {
     header('Content-Type: text/plain; charset=UTF-8');
     echo 'Export payload not found or expired.';
     exit;
+}
+
+if (isset($_POST['reset_import_process'])) {
+    clearImportProcessContext();
+    clearPendingImportInput();
+    clearPendingImportHerbConfirmation();
+    $_POST = array();
 }
 
 function isLocalImportEnvironment()
@@ -626,13 +1219,33 @@ function downloadImportInput($url, &$inputPath, &$inputName, &$error = '')
     return false;
 }
 
-function renderImportInputForm($downloadUrl = '')
+function renderImportInputForm($downloadUrl = '', $checkGeographicAssignments = false)
 {
-    echo "<input type='hidden' name='MAX_FILE_SIZE' value='8000000' />\n"
-       . "Import this file: <input name='userfile' type='file' /><br>\n"
-       . "or download URL: <input name='download_url' type='url' size='90' value='" . htmlspecialchars($downloadUrl, ENT_QUOTES) . "' /><br>\n"
-       . "Allowed HTTPS domains: all (txt/csv only)<br>\n"
-       . "<input type='submit' value='check Import' />\n";
+    echo "<input type='hidden' name='MAX_FILE_SIZE' value='" . IMPORT_SPECIMENS_MAX_FILE_SIZE . "' />\n"
+       . "<div class='panel form-panel'>\n"
+       . "  <div class='panel-heading'>Import Source</div>\n"
+       . "  <div class='form-layout'>\n"
+       . "    <div class='form-field'><label class='form-label' for='import_userfile'>Import file</label><div class='form-control-wrap'><input id='import_userfile' name='userfile' type='file' accept='.txt,.csv,text/plain,text/csv' class='form-control form-control-file'></div></div>\n"
+       . "    <div class='form-field'><label class='form-label' for='import_download_url'>Download URL</label><div class='form-control-wrap'><input id='import_download_url' name='download_url' type='url' class='form-control' value='" . htmlspecialchars($downloadUrl, ENT_QUOTES) . "' placeholder='https://...'></div></div>\n"
+       . "    <div class='form-field'><div class='form-label'>Allowed HTTPS hosts</div><div class='form-control-wrap form-static-text'>All hosts (.txt and .csv only)</div></div>\n"
+       . "    <div class='form-field'><label class='form-label' for='import_geo_check'>Geographic validation</label><div class='form-control-wrap'><label><input id='import_geo_check' type='checkbox' name='geo_check' value='1'" . ($checkGeographicAssignments ? " checked='checked'" : '') . " /> Check geographic assignment of coordinates to country and province</label><div class='form-static-text' style='margin-top:6px;'>Uses the JACQ boundary service. Mismatches are warnings that can be reviewed before import.</div></div></div>\n"
+       . "  </div>\n"
+       . "  <div class='form-actions'><input type='submit' value='Check import' class='button-primary'></div>\n"
+       . "</div>\n"
+       . "<div class='panel info-panel'>\n"
+       . "  <div class='panel-heading'>Import Rules</div>\n"
+       . "  <div class='notice form-notice'>\n"
+       . "    <p>This tool accepts semicolon-separated <strong>.txt</strong> or <strong>.csv</strong> files with a UTF-8 header line. Files can be uploaded directly or downloaded from an HTTPS URL.</p>\n"
+       . "    <p><a href='importSpecimens_template.txt'>Download the current import template</a>. \n"
+       . "    <p><a href='tbl_import_specimens_template_v3_122026.xlsx'>Download the Excel field list and examples</a>.</p>\n"
+       . "    <p><a href='../specimen_file_headers.md'>View current and previous field names</a>.</p>\n"
+       . "    <p>Required headers: <strong>herbNumber</strong>, <strong>collectionID</strong>, <strong>taxon</strong> and <strong>collectorTeam</strong>. Header order does not matter. Previous header names remain supported as aliases. <strong>checked</strong> and <strong>accessible</strong> must not be included; they are set only after review in the specimen import area.</p>\n"
+       . "    <p>The herbNumber column is required. Identical rows with the same herbNumber are processed once; conflicting rows with the same herbNumber stop the import.</p>\n"
+       . "    <p>Flag fields accept only an empty value, 0 or 1.</p>\n"
+       . "    <p>Current header names: <strong>herbNumber</strong>, <strong>collectionID</strong>, <strong>collectionNumber</strong>, <strong>identificationStatus</strong>, <strong>taxon</strong>, <strong>collectorTeam</strong>, <strong>series</strong>, <strong>seriesNumber</strong>, <strong>collectorNumber</strong>, <strong>alternateNumber</strong>, <strong>dateBegin</strong>, <strong>dateEnd</strong>, <strong>identifier</strong>, <strong>typified</strong>, <strong>typus</strong>, <strong>identificationHistory</strong>, <strong>countryName</strong>, <strong>province</strong>, <strong>collectingLocation</strong>, <strong>collectingLocationEngl</strong>, <strong>habitat</strong>, <strong>habitus</strong>, <strong>notes</strong>, <strong>coordNS</strong>, <strong>latDegree</strong>, <strong>latMinute</strong>, <strong>latSecond</strong>, <strong>coordWE</strong>, <strong>longDegree</strong>, <strong>longMinute</strong>, <strong>longSecond</strong>, <strong>quadrant</strong>, <strong>quadrantSub</strong>, <strong>exactness</strong>, <strong>lowerAltitude</strong>, <strong>higherAltitude</strong>, <strong>digitalImage</strong>, <strong>digitalImageObs</strong>, <strong>observation</strong> and <strong>internalNotes</strong>.</p>\n"
+       . "    <p>UTF-8 files are processed directly. Windows-1252 and ISO-8859-1 files can be converted to UTF-8 after confirmation.</p>\n"
+       . "  </div>\n"
+       . "</div>\n";
 }
 /**
  * queries the database for a taxon with given ID
@@ -671,6 +1284,115 @@ function getTaxon($id, $withAuthors = true) {
   if ($row['epithet5']) $text .= " subf. "   . $row['epithet5'] . (($withAuthors) ? " " . $row['author5'] : '');
 
   return $text;
+}
+
+/** Return every local candidate matching the displayed JACQ name or a legacy spelling. */
+function matchImportTaxonCandidates(array $candidateIds, $inputName, $genusOnly = false)
+{
+    $inputName = trim((string)$inputName);
+    $matches = array();
+    foreach (array_unique($candidateIds) as $candidateId) {
+        $candidateId = intval($candidateId);
+        $displayName = trim(Display::taxon($candidateId, false, false, false));
+        if ($genusOnly || ($displayName !== '' && strcmp($displayName, $inputName) === 0)
+            || strcmp(trim(getTaxon($candidateId, true)), $inputName) === 0
+            || strcmp(trim(getTaxon($candidateId, false)), $inputName) === 0) {
+            $matches[] = array('taxonID' => $candidateId, 'taxon' => $displayName);
+        }
+    }
+    return $matches;
+}
+
+function findImportTaxonMatches($inputName, &$genusFound)
+{
+    static $cache = array();
+    $inputName = trim((string)$inputName);
+    if (isset($cache[$inputName])) {
+        $genusFound = $cache[$inputName]['genusFound'];
+        return $cache[$inputName]['matches'];
+    }
+    $genusFound = false;
+    $pieces = preg_split('/\s+/u', $inputName, 3);
+    $result = dbi_query('SELECT genID FROM tbl_tax_genera WHERE genus = ' . quoteString($pieces[0]));
+    if (mysqli_num_rows($result) === 0) {
+        $cache[$inputName] = array('genusFound' => false, 'matches' => array());
+        return array();
+    }
+    $genusFound = true;
+    $hybridParts = HybridFormula::parse($inputName);
+    if ($hybridParts !== null) {
+        $firstParent = explode(' ', $hybridParts[0], 3);
+        $sql = 'SELECT h.taxon_ID_fk, h.parent_1_ID, h.parent_2_ID, h.parent_3_ID
+                FROM tbl_tax_hybrids h
+                INNER JOIN tbl_tax_species p ON p.taxonID = h.parent_1_ID
+                INNER JOIN tbl_tax_genera g ON g.genID = p.genID
+                INNER JOIN tbl_tax_epithets e ON e.epithetID = p.speciesID
+                WHERE g.genus = ' . quoteString($firstParent[0]) . ' AND e.epithet = ' . quoteString($firstParent[1]);
+        $result = dbi_query($sql);
+        $matches = array();
+        while ($row = mysqli_fetch_assoc($result)) {
+            if (empty($row['parent_1_ID']) || empty($row['parent_2_ID'])) {
+                continue;
+            }
+            $parentIds = array_filter(array($row['parent_1_ID'], $row['parent_2_ID'], $row['parent_3_ID']), static fn($id) => intval($id) > 0);
+            if (count($parentIds) !== count($hybridParts) || count($parentIds) < 2) {
+                continue;
+            }
+            $parentNames = array();
+            foreach ($parentIds as $parentId) {
+                $parentNames[] = array(Display::taxon($parentId, false, false, false), getTaxon($parentId, true), getTaxon($parentId, false));
+            }
+            if (HybridFormula::matches($hybridParts, $parentNames)) {
+                $id = intval($row['taxon_ID_fk']);
+                $matches[] = array('taxonID' => $id, 'taxon' => Display::taxonWithHybrids($id));
+            }
+        }
+        $cache[$inputName] = array('genusFound' => true, 'matches' => $matches);
+        return $matches;
+    }
+    $sql = 'SELECT ts.taxonID FROM tbl_tax_species ts
+            INNER JOIN tbl_tax_genera tg ON tg.genID = ts.genID
+            LEFT JOIN tbl_tax_epithets te ON te.epithetID = ts.speciesID
+            WHERE tg.genus = ' . quoteString($pieces[0]);
+    if (count($pieces) > 1) {
+        $sql .= ' AND te.epithet = ' . quoteString($pieces[1]);
+    } else {
+        $sql .= ' AND ts.speciesID IS NULL AND ts.subspeciesID IS NULL AND ts.varietyID IS NULL
+                  AND ts.subvarietyID IS NULL AND ts.formaID IS NULL AND ts.subformaID IS NULL';
+    }
+    $candidateIds = array();
+    $result = dbi_query($sql);
+    while ($row = mysqli_fetch_array($result)) {
+        $candidateIds[] = $row['taxonID'];
+    }
+    $matches = matchImportTaxonCandidates($candidateIds, $inputName, count($pieces) === 1);
+    $cache[$inputName] = array('genusFound' => true, 'matches' => $matches);
+    return $matches;
+}
+
+/** Describe differences between a TaxaMatch suggestion and the local taxon record. */
+function getImportTaxaMatchWarning($taxonId, $suggestedName)
+{
+    static $localTaxa = array();
+    $taxonId = intval($taxonId);
+    if ($taxonId <= 0) {
+        return 'TaxaMatch did not provide a valid taxon ID.';
+    }
+    if (!array_key_exists($taxonId, $localTaxa)) {
+        $result = dbi_query('SELECT taxonID FROM tbl_tax_species WHERE taxonID = ' . $taxonId);
+        $localTaxa[$taxonId] = mysqli_num_rows($result) ? getTaxon($taxonId) : null;
+    }
+    if ($localTaxa[$taxonId] === null) {
+        return 'TaxaMatch ID ' . $taxonId . ' is not present in the local database. The TaxaMatch and local databases may contain different taxa; do not select this suggestion until the data are synchronized.';
+    }
+    $suggestedName = html_entity_decode(strip_tags((string)$suggestedName), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $localName = html_entity_decode(strip_tags((string)$localTaxa[$taxonId]), ENT_QUOTES | ENT_HTML5, 'UTF-8');
+    $suggestedName = preg_replace('/\s+/u', ' ', trim($suggestedName));
+    $localName = preg_replace('/\s+/u', ' ', trim($localName));
+    if ($suggestedName !== $localName) {
+        return 'TaxaMatch ID ' . $taxonId . ' has a different local name: ' . $localTaxa[$taxonId] . '. Check the data sources before selecting this suggestion.';
+    }
+    return '';
 }
 
 /**
@@ -755,15 +1477,19 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
     $result = dbi_query("SELECT genID FROM tbl_tax_genera WHERE genus = " . quoteString($taxonParts['genus']));
     if (mysqli_num_rows($result) == 0) {
         if($insert_new_genera){
+            $settings = Settings::Load();
             // add nevertheles
             $sql = "INSERT INTO tbl_tax_genera SET
                          genus = "    . quoteString($taxonParts['genus']) . ",
                          accepted = 1,
-                         familyID = " . makeInt(INCERTAE_SEDIS_IMPORT);
+                         familyID = " . makeInt(INCERTAE_SEDIS_IMPORT)
+                    . (($settings->get('trigger', 'tbl_tax_genera')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $result = dbi_query($sql);
             if ($result) {
                 $genID = dbi_insert_id();
-                Log::genera($genID, 0);
+                if (!$settings->get('trigger', 'tbl_tax_genera')) {
+                    Log::genera($genID, 0);
+                }
             } else {
                 $genID = 0;
             }
@@ -802,13 +1528,17 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
             $row = mysqli_fetch_array($result);
             $authorID = $row['authorID'];
         } else {
+            $settings = Settings::Load();
             dbi_query("INSERT INTO tbl_tax_authors SET
                         author = " . quoteString($taxonParts['author']) . ",
                         locked = 0,
                         external = 1,
-                        externalID = " . quoteString($externalID));
+                        externalID = " . quoteString($externalID)
+                      . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : ""));
             $authorID = dbi_insert_id();
-            Log::authors($authorID, 0);
+            if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                Log::authors($authorID, 0);
+            }
         }
     } else {
         $authorID = null;
@@ -839,13 +1569,17 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
             $row = mysqli_fetch_array($result);
             $subauthorID = $row['authorID'];
         } else {
+            $settings = Settings::Load();
             dbi_query("INSERT INTO tbl_tax_authors SET
                         author = " . quoteString($taxonParts['subauthor']) . ",
                         locked = 0,
                         external = 1,
-                        externalID = " . quoteString($externalID));
+                        externalID = " . quoteString($externalID)
+                     . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : ""));
             $subauthorID = dbi_insert_id();
-            Log::authors($subauthorID, 0);
+            if (!$settings->get('trigger', 'tbl_tax_authors')) {
+                Log::authors($subauthorID, 0);
+            }
         }
     } else {
         $subauthorID = null;
@@ -858,7 +1592,8 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
              tax_rankID = " . makeInt($taxonParts['rank'] + 1) . ",
              locked = 0,
              external = 1,
-             externalID = " . makeInt($externalID);
+             externalID = " . makeInt($externalID)
+         . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
     switch ($taxonParts['rank']) {
         case 1:
             if ($subepithetID) $sql .= ", subspeciesID = $subepithetID";
@@ -883,7 +1618,10 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
     }
     dbi_query($sql);
     $ret['taxonID'] = dbi_insert_id();
-    Log::species($ret['taxonID'], 0);
+    $settings = Settings::Load();
+    if (!$settings->get('trigger', 'tbl_tax_species')) {
+        Log::species($ret['taxonID'], 0);
+    }
 
     dbi_query("UPDATE tbl_external_import_content SET
                 externalID = $externalID,
@@ -900,6 +1638,42 @@ function insertTaxon($taxon, $externalID, $contentID, $insert_new_genera = FALSE
   <title>herbardb - import Specimens</title>
   <meta http-equiv="Content-Type" content="text/html; charset=UTF-8">
   <link rel="stylesheet" type="text/css" href="../css/screen.css">
+  <style type="text/css">
+      :root { --page-bg:#cfd6d0; --panel-bg:#f7f8f5; --panel-border:#b5beb5; --panel-shadow:rgba(37,58,39,.08); --text-main:#213126; --text-muted:#5a6a60; --accent:#5b7c4d; --accent-dark:#3f5b36; --accent-soft:#dde7d6; --error-soft:#f2d2d2; --table-head:#e4eadf; }
+      * { box-sizing: border-box; }
+      body { margin:0; font-family:Arial,sans-serif; font-size:13px; line-height:1.45; color:var(--text-main); background:linear-gradient(180deg,#bfc8c1 0%,var(--page-bg) 100%); }
+      h1,h2 { margin:0; } p { margin:0 0 10px; }
+      a:link, a:visited, a:hover, a:active, a:focus { color:#000; }
+      .page-shell { max-width:1680px; margin:0 auto; padding:28px 24px 40px; }
+      .page-header { margin-bottom:20px; padding:18px 22px; border:1px solid var(--panel-border); background:linear-gradient(135deg,#f5f7f2 0%,#e6ece1 100%); box-shadow:0 12px 24px var(--panel-shadow); }
+      .page-title { font-size:28px; line-height:1.1; color:#2f4636; }
+      .page-subtitle { margin-top:6px; color:var(--text-muted); font-size:14px; }
+      .panel { margin:0 0 18px; padding:18px 20px; border:1px solid var(--panel-border); background:var(--panel-bg); box-shadow:0 10px 24px var(--panel-shadow); }
+      .panel-heading { margin-bottom:14px; font-size:15px; font-weight:bold; letter-spacing:.02em; color:#2f4636; text-transform:uppercase; }
+      .form-panel,.info-panel { max-width:1120px; }
+      .form-layout { display:grid; grid-template-columns:minmax(170px,220px) minmax(0,1fr); gap:14px 18px; align-items:start; }
+      .form-field { display:contents; } .form-label { padding-top:10px; font-weight:bold; color:#35503d; } .form-control-wrap { min-width:0; }
+      .form-control { width:100%; min-height:38px; padding:8px 10px; border:1px solid #aeb8b1; background:#fff; color:var(--text-main); font:inherit; }
+      .form-control:focus { outline:none; border-color:var(--accent); box-shadow:0 0 0 3px rgba(91,124,77,.16); }
+      .form-control-file { padding:6px 8px; } .form-static-text { min-height:38px; padding:9px 10px; border:1px solid #d0d7d1; background:#eef2ec; color:#435248; }
+      .form-actions,.action-buttons { margin:18px 0; display:flex; gap:10px; flex-wrap:wrap; }
+      input[type="submit"],button { min-height:36px; padding:8px 14px; border:1px solid #889687; background:linear-gradient(180deg,#fff 0%,#ecefe8 100%); color:var(--text-main); font:inherit; cursor:pointer; }
+      input[type="submit"]:hover,button:hover { background:linear-gradient(180deg,#fff 0%,#dfe7d8 100%); }
+      .button-primary { border-color:var(--accent-dark); background:linear-gradient(180deg,#6d915d 0%,#4f7143 100%); color:#fff; font-weight:bold; }
+      .button-primary:hover { background:linear-gradient(180deg,#769c65 0%,#46663b 100%); }
+      .form-notice p:last-child { margin-bottom:0; }
+      .error,#import_errors { margin:0 0 18px; padding:12px 14px; border:1px solid #c87f7f; background:var(--error-soft); color:#8b1f1f; box-shadow:0 8px 18px rgba(128,46,46,.08); }
+      .summary,#import_tasks,#import_success { margin:0 0 18px; padding:14px 18px; border:1px solid #b8c7b2; background:var(--accent-soft); color:#2d4730; box-shadow:0 8px 18px var(--panel-shadow); }
+      .notice { margin:0; color:var(--text-main); }
+      .import-preview { overflow-x:auto; margin:0 0 18px; border:1px solid var(--panel-border); background:var(--panel-bg); box-shadow:0 10px 24px var(--panel-shadow); }
+      .import-preview table { width:max-content; min-width:100%; border-collapse:collapse; background:#fff; }
+      .import-preview th { background:var(--table-head); } .import-preview th,.import-preview td { border:1px solid #888; padding:7px 9px; vertical-align:top; }
+      .import-preview tr.existing-specimen { background-color:#0000FF; color:#fff; }
+      .import-preview tr.existing-specimen a:link, .import-preview tr.existing-specimen a:visited,
+      .import-preview tr.existing-specimen a:hover, .import-preview tr.existing-specimen a:active,
+      .import-preview tr.existing-specimen a:focus { color:#ffff00; }
+      @media (max-width:860px) { .page-shell { padding:18px 14px 28px; } .page-title { font-size:24px; } .form-layout { grid-template-columns:1fr; gap:8px; } .form-label { padding-top:0; } }
+  </style>
   <script src="../js/lib/jQuery/jquery.min.js" type="text/javascript"></script>
   <script type="text/javascript" language="JavaScript">
       $(document).ready(function() {
@@ -943,36 +1717,91 @@ $inputName = '';
 $inputCleanupNeeded = false;
 $inputSource = '';
 $inputError = '';
+$pageNotice = '';
+$encodingConfirmation = null;
+$herbConfirmation = null;
+$hasConvertedPendingInput = false;
+$hasConfirmedHerbInput = false;
+$checkGeographicAssignments = !empty($_POST['geo_check']);
+$encodingAction = isset($_POST['import_encoding_action']) ? $_POST['import_encoding_action'] : '';
+$herbAction = isset($_POST['import_herb_action']) ? $_POST['import_herb_action'] : '';
+
+if ($herbAction === 'cancel') {
+    clearPendingImportHerbConfirmation();
+    $pageNotice = 'The import without herbarium numbers was cancelled.';
+} elseif ($herbAction === 'confirm') {
+    $pendingHerb = $_SESSION[IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY] ?? null;
+    $submittedToken = $_POST['herb_confirmation_token'] ?? '';
+    if (!is_array($pendingHerb) || empty($pendingHerb['path']) || !is_file($pendingHerb['path'])
+        || !is_string($submittedToken) || empty($pendingHerb['token']) || !hash_equals($pendingHerb['token'], $submittedToken)) {
+        $inputError = 'The pending herbarium number confirmation is no longer available. Please upload the file again.';
+    } else {
+        $inputPath = $pendingHerb['path'];
+        $inputName = $pendingHerb['name'];
+        $checkGeographicAssignments = !empty($pendingHerb['geo_check']);
+        $inputSource = 'confirmed_no_herb_numbers';
+        $inputCleanupNeeded = true;
+        $hasConfirmedHerbInput = true;
+        unset($_SESSION[IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY]);
+    }
+    $hasUploadedFile = false;
+    $hasDownloadUrl = false;
+} elseif ($encodingAction === 'cancel') {
+    clearPendingImportInput();
+    $pageNotice = 'The import file conversion was cancelled.';
+} elseif ($encodingAction === 'convert') {
+    $pendingInput = isset($_SESSION[IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY]) ? $_SESSION[IMPORT_SPECIMENS_PENDING_INPUT_SESSION_KEY] : null;
+    if (!is_array($pendingInput) || empty($pendingInput['path']) || !is_file($pendingInput['path'])) {
+        $inputError = 'The pending import file is no longer available. Please upload it again.';
+        clearPendingImportInput();
+    } elseif (!convertImportFileToUtf8($pendingInput['path'], isset($pendingInput['encoding']) ? $pendingInput['encoding'] : '', $inputPath, $inputError)) {
+        clearPendingImportInput();
+    } else {
+        $inputName = isset($pendingInput['name']) ? $pendingInput['name'] : 'importSpecimens.txt';
+        $checkGeographicAssignments = !empty($pendingInput['check_geographic_assignments']);
+        $inputSource = 'converted_pending_input';
+        $inputCleanupNeeded = true;
+        $hasConvertedPendingInput = true;
+        clearPendingImportInput();
+    }
+} elseif ($hasUploadedFile || $hasDownloadUrl) {
+    clearPendingImportHerbConfirmation();
+}
 ?>
-<h1>Import Specimens - <?php
-if ($hasUploadedFile || $hasDownloadUrl) {
+<?php
+if ($hasUploadedFile || $hasDownloadUrl || $hasConvertedPendingInput || $hasConfirmedHerbInput || $encodingAction === 'convert' || $herbAction === 'confirm') {
     /**
      * a file was provided and is ready to be parsed
      */
     $run = 2; // input provided => 2nd run
-    echo "2nd run";
 } elseif (!empty($_POST['import_data'])) {
     /**
      * data is ready to be inserted into the database
      */
     $run = 3;  // insert data => 3rd run
-    echo "3rd run";
 } else {
     /**
      *  do nothing special, just show the basic form.
      */
     $run = 1; // 1st run
-    echo "1st run";
 }
-?></h1>
+?>
+<div class="page-shell">
+<div class="page-header">
+    <h1 class="page-title">Import Specimens</h1>
+    <div class="page-subtitle"><?php echo ($run === 2) ? 'Review the imported data, correct warnings and select the records to be staged for import.' : (($run === 3) ? 'Import results for the selected specimen records.' : 'Upload a header-based .txt or .csv file, or provide a download URL, to start an import run.'); ?></div>
+</div>
 
 <form enctype="multipart/form-data" Action="<?php echo htmlspecialchars($_SERVER['SCRIPT_NAME']);?>" Method="POST" name="f">
 
 <?php
 if ($run == 2) {  // file provided
     $import = array();
+    $duplicateRows = array();
 
-    if ($hasUploadedFile) {
+    if ($hasConvertedPendingInput || $hasConfirmedHerbInput) {
+        // Input path was restored from a confirmation above.
+    } elseif ($hasUploadedFile) {
         $inputPath = $_FILES['userfile']['tmp_name'];
         $inputName = $_FILES['userfile']['name'];
         $inputSource = 'upload';
@@ -985,36 +1814,79 @@ if ($run == 2) {  // file provided
     }
 
     if (!$inputError && $inputPath !== '') {
-        $handle = @fopen($inputPath, "r");
-        if ($handle) {
-            $linenumber = 1;
-            while (!feof($handle)) {
-                $parts = parseLine($handle, 6);
-                if ($parts !== false) {
-                    $parts['linenumber'] = $linenumber++;
-                    array_push($import, $parts);
+        $inputEncoding = detectImportEncoding($inputPath);
+        if ($inputEncoding === '') {
+            $inputError = 'The file encoding could not be determined. Only UTF-8, Windows-1252 and ISO-8859-1 files are supported.';
+        } elseif ($inputEncoding !== 'UTF-8' && !$hasConvertedPendingInput) {
+            if (storePendingImportInput($inputPath, $inputName, $inputEncoding, $checkGeographicAssignments, $inputError)) {
+                $encodingConfirmation = array('filename' => $inputName, 'encoding' => $inputEncoding);
+                if ($inputCleanupNeeded && is_file($inputPath)) {
+                    @unlink($inputPath);
+                    $inputCleanupNeeded = false;
                 }
             }
-            fclose($handle);
-
-            $first = $second = $third = array();
-            foreach ($import as $key => $row) {
-                $first[$key]  = $row[0];
-                $second[$key] = $row[3];
-                $third[$key]  = $row[4];
-            }
-            if (!empty($first) && !empty($second) && !empty($third)) {
-                array_multisort($first, SORT_ASC, SORT_STRING, $second, SORT_ASC, SORT_STRING, $third, SORT_ASC, SORT_STRING, $import);
-            }
+        } elseif ($inputEncoding !== 'UTF-8') {
+            $inputError = 'The converted file is still not valid UTF-8.';
         } else {
-            $inputError = 'The import file could not be opened.';
+            $import = loadHeaderBasedImportRows($inputPath, $inputError);
+            $allHerbNumbersMissing = false;
+            if (!$inputError) {
+                $import = checkImportFileDuplicates($import, $duplicateRows, $inputError, $allHerbNumbersMissing);
+            }
+            if (!$inputError && $allHerbNumbersMissing && !$hasConfirmedHerbInput) {
+                if (storePendingImportHerbConfirmation($inputPath, $inputName, $checkGeographicAssignments, $inputError)) {
+                    $herbConfirmation = $_SESSION[IMPORT_SPECIMENS_PENDING_HERB_SESSION_KEY];
+                }
+            }
+            if (!$inputError && $herbConfirmation === null) {
+                if (storeImportProcessInputFile($inputPath, $inputName, $inputError)) {
+                    $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['without_herb_numbers'] = $allHerbNumbersMissing && $hasConfirmedHerbInput;
+                }
+            }
+            if (!$inputError && $herbConfirmation === null) {
+                $first = $second = $third = array();
+                foreach ($import as $key => $row) {
+                    $first[$key]  = $row[0];
+                    $second[$key] = $row[3];
+                    $third[$key]  = $row[4];
+                }
+                if (!empty($first) && !empty($second) && !empty($third)) {
+                    array_multisort($first, SORT_ASC, SORT_STRING, $second, SORT_ASC, SORT_STRING, $third, SORT_ASC, SORT_STRING, $import);
+                }
+            }
         }
     }
 
-    if ($inputError) {
+    if ($encodingConfirmation !== null) {
+        echo "<div class=\"panel info-panel\"><div class=\"panel-heading\">File Encoding</div><div class=\"notice form-notice\"><p>The file <strong>" . htmlspecialchars($encodingConfirmation['filename']) . "</strong> is encoded as <strong>" . htmlspecialchars($encodingConfirmation['encoding']) . "</strong>, not UTF-8.</p>";
+        echo "<p>Convert a temporary copy to UTF-8 before checking the import data, or cancel this upload.</p>";
+        echo "</div><div class=\"action-buttons\"><button type=\"submit\" name=\"import_encoding_action\" value=\"convert\" class=\"button-primary\">Convert to UTF-8 and continue</button> ";
+        echo "<button type=\"submit\" name=\"import_encoding_action\" value=\"cancel\">Cancel</button></div></div>\n";
+    } elseif ($inputError) {
         echo "<div class=\"error\">" . htmlspecialchars($inputError) . "</div>\n";
-        renderImportInputForm($downloadUrl);
+        renderImportInputForm($downloadUrl, $checkGeographicAssignments);
+    } elseif ($herbConfirmation !== null) {
+        echo '<div class="panel info-panel"><div class="panel-heading">Herbarium numbers missing</div>'
+           . '<div class="notice form-notice"><p>No data row in <strong>' . htmlspecialchars($herbConfirmation['name'], ENT_QUOTES, 'UTF-8')
+           . '</strong> has a herbNumber. Confirm that you want to continue without herbarium numbers, or cancel and correct the file.</p></div>'
+           . '<input type="hidden" name="herb_confirmation_token" value="' . htmlspecialchars($herbConfirmation['token'], ENT_QUOTES, 'UTF-8') . '">'
+           . '<div class="action-buttons"><button type="submit" name="import_herb_action" value="confirm" class="button-primary">Continue without herbarium numbers</button>'
+           . '<button type="submit" name="import_herb_action" value="cancel">Cancel</button></div></div>';
     } else {
+        if ($hasConfirmedHerbInput) {
+            echo '<div class="summary">Import without herbarium numbers confirmed. Review the records below before importing.</div>';
+        }
+        if ($duplicateRows) {
+            echo '<div class="panel info-panel"><div class="panel-heading">Identical rows omitted</div><p>The following rows duplicate an identical row in this file. Only the first occurrence will be processed.</p><ul>';
+            foreach ($duplicateRows as $index => $duplicate) {
+                echo '<li>Line ' . intval($duplicate['line']) . ': ' . htmlspecialchars($duplicate['herbNumber'], ENT_QUOTES, 'UTF-8')
+                   . ' (same as line ' . intval($duplicate['keptLine']) . ')'
+                   . '<input type="hidden" name="duplicateRows[' . intval($index) . '][herbNumber]" value="' . htmlspecialchars($duplicate['herbNumber'], ENT_QUOTES, 'UTF-8') . '">'
+                   . '<input type="hidden" name="duplicateRows[' . intval($index) . '][line]" value="' . intval($duplicate['line']) . '">'
+                   . '<input type="hidden" name="duplicateRows[' . intval($index) . '][keptLine]" value="' . intval($duplicate['keptLine']) . '"></li>';
+            }
+            echo '</ul></div>';
+        }
         dbi_query("DELETE FROM tbl_external_import_content
                WHERE specimen_ID IS NULL
                 AND externalID IS NULL
@@ -1022,6 +1894,7 @@ if ($run == 2) {  // file provided
 
     $ranks = array('', " subsp. ", " var. ", " subvar. ", " forma ", " subforma ");
     $status = array();
+    $geoWarnings = array();
     $exists = array();
     $importable = 0;
     $importableTaxaPresent = false;
@@ -1029,6 +1902,7 @@ if ($run == 2) {  // file provided
     for ($i = 0; $i < count($import); $i++) {
         $OK = true;
         $status[$i] = "";
+        $geoWarnings[$i] = array();
 
         /**
          * check if collection-ID exists
@@ -1045,12 +1919,7 @@ if ($run == 2) {  // file provided
         /**
          * get HerbNummer and check if this number already exists for the same institution (source_id), if there is a HerbNummer
          */
-        $pieces = explode('_', $import[$i][0]);
-        if (count($pieces) > 1) {
-            $data[$i]['HerbNummer'] = trim($pieces[1]);
-        } else {
-            $data[$i]['HerbNummer'] = $import[$i][0];
-        }
+        $data[$i]['HerbNummer'] = getImportHerbNumber($import[$i][0]);
         if ($data[$i]['HerbNummer']) {
 //            $sql = "SELECT source_id
 //                    FROM tbl_management_collections
@@ -1102,57 +1971,22 @@ if ($run == 2) {  // file provided
          */
         $taxonOK = false;
         $genusOK = false;
-        $pieces = explode(' ', $import[$i][4], 3);
-        $result = dbi_query("SELECT genID FROM tbl_tax_genera WHERE genus = " . quoteString($pieces[0]));
-        if (mysqli_num_rows($result) > 0) {
-            $genusOK = true;
-            $row = mysqli_fetch_array($result);
-            $genID = $row['genID'];
-            if (count($pieces) > 1) {
-                $result = dbi_query("SELECT epithetID FROM tbl_tax_epithets WHERE epithet = " . quoteString($pieces[1]));
-                if (mysqli_num_rows($result) > 0) {
-                    $row = mysqli_fetch_array($result);
-                    $epithetID = $row['epithetID'];
-                    $result = dbi_query("SELECT taxonID FROM tbl_tax_species WHERE genID = '$genID' AND speciesID = '$epithetID'");
-                    if (mysqli_num_rows($result) > 0) {
-                        while ($row = mysqli_fetch_array($result)) {
-                          if (strcmp(trim(getTaxon($row['taxonID'])), trim($import[$i][4])) == 0) {
-                              $taxonOK = true;
-                              $data[$i]['taxonID'] = $row['taxonID'];
-                              break;
-                          } else if (strcmp(trim(getTaxon($row['taxonID'], false)), trim($import[$i][4])) == 0) {
-                              $taxonOK = true;
-                              $data[$i]['taxonID'] = $row['taxonID'];
-                              break;
-                          }
-                        }
-                    }
-                }
-            } else {
-                $sql = "SELECT taxonID
-                        FROM tbl_tax_species
-                        WHERE genID = '$genID'
-                         AND speciesID IS NULL
-                         AND subspeciesID IS NULL
-                         AND varietyID IS NULL
-                         AND subvarietyID IS NULL
-                         AND formaID IS NULL
-                         AND subformaID IS NULL";
-                $result = dbi_query($sql);
-                if (mysqli_num_rows($result) > 0) {
-                    $row = mysqli_fetch_array($result);
-                    $taxonOK = true;
-                    $data[$i]['taxonID'] = $row['taxonID'];
-                    //break;
-                }
-            }
+        $taxamatch[$i] = array();
+        $localMatches = findImportTaxonMatches($import[$i][4], $genusOK);
+        if (count($localMatches) === 1) {
+            $taxonOK = true;
+            $data[$i]['taxonID'] = $localMatches[0]['taxonID'];
+        } elseif (count($localMatches) > 1) {
+            $OK = false;
+            $data[$i]['taxonID'] = 0;
+            $taxamatch[$i] = $localMatches;
+            $status[$i] .= "similar_taxa ambiguous_taxa ";
         }
-//        error_log("check");
 
        /**
         * obtain suggestions for a taxon name by TaxaMatch
         */
-        if (!$taxonOK) {
+        if (!$taxonOK && !importStatusHasFlag($status[$i], 'ambiguous_taxa')) {
 //            if(!$_OPTIONS['staging_area']){
 //              // when using the staging area it is ok if the taxon names are not matching
 //            }
@@ -1167,7 +2001,8 @@ if ($run == 2) {  // file provided
             $service = new JsonRPCClient_v1($_OPTIONS['serviceTaxamatch']);
             try {
                 //getMatchesService('vienna',$searchtext,array('showSyn'=>$showSynonyms,'NearMatch'=>false))
-                $matches = $service->getMatchesService('vienna',$taxonParts['genus'] . ' ' . $taxonParts['epithet'] . $ranks[$taxonParts['rank']] . $taxonParts['subepithet'],array('showSyn'=>false,'NearMatch'=>false));
+                $searchName = HybridFormula::parse($import[$i][4]) !== null ? $import[$i][4] : $taxonParts['genus'] . ' ' . $taxonParts['epithet'] . $ranks[$taxonParts['rank']] . $taxonParts['subepithet'];
+                $matches = $service->getMatchesService('vienna',$searchName,array('showSyn'=>false,'NearMatch'=>false));
                 if (isset($matches['result'][0]['searchresult'])) {
                     foreach ($matches['result'][0]['searchresult'] as $key => $val) {
                         for ($j = 0; $j < count($val['species']); $j++) {
@@ -1438,6 +2273,14 @@ if ($run == 2) {  // file provided
          */
         $data[$i]['notes_internal'] = (isset($import[$i][39]) && trim($import[$i][39]) !== '') ? $import[$i][39] : '';
 
+        if ($checkGeographicAssignments) {
+            $geoWarnings[$i] = SpecimenImportValidation::checkGeographicAssignment(
+                $data[$i]['NationID'],
+                isset($data[$i]['provinceID']) ? $data[$i]['provinceID'] : '',
+                $data[$i]
+            );
+        }
+
         /**
          * finished -> log the file contents and processing errors (if any)
          */
@@ -1445,7 +2288,7 @@ if ($run == 2) {  // file provided
                     filename = " . quoteString($inputName) . ",
                     linenumber = " . makeInt($import[$i]['linenumber']) . ",
                     line = " . quoteString(var_export($import[$i], true)) . ",
-                    processingError = " . quoteString($status[$i]) . ",
+                    processingError = " . quoteString(trim($status[$i] . ' ' . implode(' ', $geoWarnings[$i]))) . ",
                     userID = " . quoteString($_SESSION['uid']));
         $data[$i]['contentID'] = dbi_insert_id();
 
@@ -1456,9 +2299,11 @@ if ($run == 2) {  // file provided
 
         if ($status[$i] == "OK") {                              // everything is OK -> data can be imported
             $position[$i] = 0;
-        } elseif ($status[$i] == "no_taxa similar_taxa ") {     // taxon not found but similar taxon found
+        } elseif ($status[$i] == "no_taxa similar_taxa " || $status[$i] == "similar_taxa ambiguous_taxa ") { // choose a taxon
             $position[$i] = 1;
-            $importableTaxaPresent = true;
+            if (importStatusHasFlag($status[$i], 'no_taxa')) {
+                $importableTaxaPresent = true;
+            }
         } elseif ($status[$i] == "no_taxa ") {                  // taxon not found at all, but genus is in database
             $position[$i] = 2;
             $importableTaxaPresent = TRUE;
@@ -1473,8 +2318,25 @@ if ($run == 2) {  // file provided
         }
     }
 
+    $reportGeoWarnings = array();
+    $reportInputGeo = array();
+    foreach ($import as $index => $importRow) {
+        $reportInputGeo[$importRow['linenumber']] = array(
+            'herbNumber' => (string)($importRow[0] ?? ''),
+            'country' => (string)($importRow[16] ?? ''),
+            'province' => (string)($importRow[17] ?? ''),
+        );
+        if (!empty($geoWarnings[$index])) {
+            $messages = array_map([SpecimenImportValidation::class, 'formatGeographicWarning'], $geoWarnings[$index]);
+            $coordinates = SpecimenImportValidation::formatCoordinates($data[$index]);
+            $reportGeoWarnings[$importRow['linenumber']] = implode(' ', $messages) . ($coordinates !== '' ? ' Coordinates: ' . $coordinates . '.' : '');
+        }
+    }
+    $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['geo_warnings'] = $reportGeoWarnings;
+    $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['input_geo'] = $reportInputGeo;
+    $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['geo_check_requested'] = $checkGeographicAssignments;
     $validationExportToken = storeImportValidationExportPayload(
-        buildImportValidationExportPayload($import, $status, $taxamatch, $data, $inputName)
+        buildImportValidationExportPayload($import, $status, $taxamatch, $data, $inputName, $geoWarnings)
     );
 
     if ($importableTaxaPresent) {
@@ -1487,28 +2349,45 @@ if ($run == 2) {  // file provided
         }
         echo "</select><br>\n";
     }
-    echo "<input type=\"hidden\" name=\"export_token\" value=\"" . htmlspecialchars($validationExportToken, ENT_QUOTES) . "\">\n";
-    echo "$importable / " . count($import) . " entries are ready to be imported&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;"
-       . "<input type=\"submit\" name=\"import_data\" value=\"import them now\">&nbsp;"
-       . "<input type=\"submit\" name=\"export_validation\" value=\"export errors/hints\"><br>\n";
+    echo "<input type=\"hidden\" name=\"export_token\" form=\"validation_export_form\" value=\"" . htmlspecialchars($validationExportToken, ENT_QUOTES, 'UTF-8') . "\">\n";
+    echo "<input type=\"hidden\" name=\"import_process_token\" value=\"" . htmlspecialchars($_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY]['token'], ENT_QUOTES, 'UTF-8') . "\">\n";
+    echo "<div class=\"summary\">$importable / " . count($import) . " entries are ready to be imported"
+       . "<div class=\"action-buttons\"><input type=\"submit\" name=\"import_data\" value=\"Import selected records\" class=\"button-primary\">"
+       . "<input type=\"submit\" name=\"export_validation\" value=\"Export errors and hints\" form=\"validation_export_form\">"
+       . "<button type=\"submit\" name=\"reset_import_process\" value=\"1\" form=\"reset_import_form\">Start new import process</button></div></div>\n";
+    // The preview always displays the normalized 40-column order, regardless
+    // of the order or optional columns in the uploaded file.
+    $previewHeaders = array(
+        'herbNumber', 'collectionID', 'collectionNumber', 'identificationStatus', 'taxon', 'collectorTeam', 'series', 'seriesNumber', 'collectorNumber', 'alternateNumber',
+        'dateBegin', 'dateEnd', 'identifier', 'typified', 'typus', 'identificationHistory', 'countryName', 'province', 'collectingLocation', 'collectingLocationEngl',
+        'habitat', 'habitus', 'notes', 'coordNS', 'latDegree', 'latMinute', 'latSecond', 'coordWE', 'longDegree', 'longMinute',
+        'longSecond', 'quadrant', 'quadrantSub', 'exactness', 'lowerAltitude', 'higherAltitude', 'digitalImage', 'digitalImageObs', 'observation', 'internalNotes',
+    );
     $ctr = 0;
     for ($block = 0; $block < 5; $block++) {
         switch ($block) {
             case 0: echo "<hr>Ready to be imported:<br>\n"; break;
-            case 1: echo "<hr>Taxon not found but similar taxon found: (choose action)<br>\n"; break;
+            case 1: echo "<hr>Taxon requires selection (similar or multiple exact matches):<br>\n"; break;
             case 2: echo "<hr>Taxon not found: (choose action)&nbsp;&nbsp;&nbsp;&nbsp;"
                        . "<button onclick=\"$('.importTaxaOn').attr('checked','checked'); return false;\">select all new taxa</button>"
                        . "<br>\n"; break;
             case 3: echo "<hr>One or more errors occurred:<br>\n"; break;
-            case 4: echo "<hr>HerbNummer exists already in database:<br>\n"; break;
+            case 4: echo "<hr>herbNumber exists already in database:<br>\n"; break;
         }
-        echo "<table border=\"1\">\n";
+        echo "<div class=\"import-preview\"><table>\n";
+        if (in_array($block, $position)) {
+            echo "<thead><tr>";
+            foreach ($previewHeaders as $header) {
+                echo '<th scope="col">' . htmlspecialchars($header, ENT_QUOTES, 'UTF-8') . '</th>';
+            }
+            echo "</tr></thead>\n";
+        }
         for ($i = 0; $i < count($import); $i++) {
             if ($block == $position[$i]) {
                 if ($status[$i] == "OK") {
-                    echo "<tr style=\"background-color:#00FF00\">";
+                    echo !empty($geoWarnings[$i]) ? "<tr style=\"background-color:#ffae42;color:#000\">" : "<tr style=\"background-color:#00FF00\">";
                 } elseif (strpos($status[$i], "exists") !== false) {
-                    echo "<tr style=\"background-color:#0000FF\">";
+                    echo "<tr class=\"existing-specimen\">";
                 } else {
                     echo "<tr>";
                 }
@@ -1556,7 +2435,7 @@ if ($run == 2) {  // file provided
                 echo "<td>" . ($import[$i][27] ?? '') . "</td>";
                 echo "<td>" . ($import[$i][28] ?? '') . "</td>";
                 echo "<td>" . ($import[$i][29] ?? '') . "</td>";
-                echo "<td" . ((strpos($status[$i], "no_numeric_sec_lat") !== false) ? " style=\"background-color:red\"" : "") . ">" . ($import[$i][30] ?? '') . "</td>";
+                echo "<td" . ((strpos($status[$i], "no_numeric_sec_lon") !== false) ? " style=\"background-color:red\"" : "") . ">" . ($import[$i][30] ?? '') . "</td>";
                 echo "<td" . ((strpos($status[$i], "no_numeric_quadrant") !== false) ? " style=\"background-color:red\"" : "") . ">" . ($import[$i][31] ?? '') . "</td>";
                 echo "<td" . ((strpos($status[$i], "no_numeric_quadrant_sub") !== false) ? " style=\"background-color:red\"" : "") . ">" . ($import[$i][32] ?? '') . "</td>";
                 echo "<td" . ((strpos($status[$i], "no_numeric_exactness") !== false) ? " style=\"background-color:red\"" : "") . ">" . ($import[$i][33] ?? '') . "</td>";
@@ -1568,23 +2447,45 @@ if ($run == 2) {  // file provided
                 echo "<td>" . htmlspecialchars($import[$i][39] ?? '') . "</td>";
                 echo "</tr>\n";
 
+                if (!empty($geoWarnings[$i])) {
+                    $warningText = array();
+                    foreach ($geoWarnings[$i] as $warning) {
+                        $warningText[] = SpecimenImportValidation::formatGeographicWarning($warning);
+                    }
+                    $coordinates = SpecimenImportValidation::formatCoordinates($data[$i]);
+                    echo "<tr><td colspan=\"40\" style=\"background-color:#ffae42;color:#000\"><strong>Geographic assignment warning:</strong> "
+                       . htmlspecialchars(implode(' ', $warningText))
+                       . (($coordinates !== '') ? ' Coordinates: ' . htmlspecialchars($coordinates) . '.' : '')
+                       . "</td></tr>\n";
+                }
+
                 if (strpos($status[$i], "similar_taxa") !== false) {
                     echo "<tr><td></td><td></td><td></td><td colspan=\"28\" style=\"background-color:yellow\">";
+                    $ambiguousTaxa = importStatusHasFlag($status[$i], 'ambiguous_taxa');
+                    if ($ambiguousTaxa) {
+                        echo '<strong>Multiple local taxa match this name. Choose the correct taxon ID:</strong><br>';
+                    }
                     if ($block == 1) {
                         echo "<input type='hidden' name='similarTaxa_{$ctr}_orig' value='" . htmlspecialchars($import[$i][4]) . "' />";
                         echo "<input type=\"radio\" name=\"similarTaxa_$ctr\" value=\"0\" checked>no import<br>";
                         foreach ($taxamatch[$i] as $val) {
+                            $taxonWarning = $ambiguousTaxa ? '' : getImportTaxaMatchWarning($val['taxonID'] ?? 0, $val['taxon'] ?? '');
+                            $taxonLabel = $ambiguousTaxa ? htmlspecialchars($val['taxon'] . ' <' . $val['taxonID'] . '>', ENT_QUOTES, 'UTF-8') : $val['taxon'];
                             echo "<input type=\"radio\" name=\"similarTaxa_$ctr\" value=\"" . htmlspecialchars($val['taxonID']) . "\">"
-                               . $val['taxon'] . "<br>";
+                               . $taxonLabel
+                               . ($taxonWarning !== '' ? ' <strong>Warning:</strong> ' . htmlspecialchars($taxonWarning, ENT_QUOTES, 'UTF-8') : '') . "<br>";
                         }
-                        if (strpos($status[$i], "no_genus") === false) {
+                        if (!$ambiguousTaxa && strpos($status[$i], "no_genus") === false) {
                             echo "<input type=\"radio\" name=\"similarTaxa_$ctr\" value=\"ID" . htmlspecialchars($import[$i][4]) . "\">Import \""
                                . htmlspecialchars($import[$i][4])
                                . "\" first<br>";
                         }
                     } else {
                         foreach ($taxamatch[$i] as $val) {
-                            echo $val['taxon'] . "<br>";
+                            $taxonWarning = $ambiguousTaxa ? '' : getImportTaxaMatchWarning($val['taxonID'] ?? 0, $val['taxon'] ?? '');
+                            $taxonLabel = $ambiguousTaxa ? htmlspecialchars($val['taxon'] . ' <' . $val['taxonID'] . '>', ENT_QUOTES, 'UTF-8') : $val['taxon'];
+                            echo $taxonLabel
+                               . ($taxonWarning !== '' ? ' <strong>Warning:</strong> ' . htmlspecialchars($taxonWarning, ENT_QUOTES, 'UTF-8') : '') . "<br>";
                         }
                     }
                     echo "</td></tr>\n";
@@ -1642,19 +2543,28 @@ if ($run == 2) {  // file provided
                        . "<input type=\"hidden\" name=\"observation_$ctr\" value=\""   . htmlspecialchars($data[$i]['observation']) . "\">"
                        . "<input type=\"hidden\" name=\"notesinternal_$ctr\" value=\"" . htmlspecialchars($data[$i]['notes_internal']) . "\">"
                        . "<input type=\"hidden\" name=\"contentid_$ctr\" value=\""     . htmlspecialchars($data[$i]['contentID']) . "\">"
+                       . "<input type=\"hidden\" name=\"importline_$ctr\" value=\""     . intval($import[$i]['linenumber']) . "\">"
                        . "<input type=\"hidden\" name=\"position_$ctr\" value=\""      . htmlspecialchars($position[$i]) . "\">\n";
 
                     $ctr++;
+                } else {
+                    $excludedIndex = intval($i);
+                    echo "<input type=\"hidden\" name=\"excludedRows[$excludedIndex][herbNumber]\" value=\"" . htmlspecialchars($import[$i][0], ENT_QUOTES, 'UTF-8') . "\">"
+                       . "<input type=\"hidden\" name=\"excludedRows[$excludedIndex][line]\" value=\"" . intval($import[$i]['linenumber']) . "\">"
+                       . "<input type=\"hidden\" name=\"excludedRows[$excludedIndex][reason]\" value=\"" . htmlspecialchars(trim($status[$i]), ENT_QUOTES, 'UTF-8') . "\">\n";
                 }
             }
         }
-        echo "</table>\n";
+        echo "</table></div>\n";
     }
     }
 
     if ($inputCleanupNeeded && $inputPath && file_exists($inputPath)) {
         @unlink($inputPath);
     }
+} elseif ($run == 3 && !isCurrentImportProcessToken($_POST['import_process_token'] ?? '')) {
+    echo '<div class="error">The import preview is no longer current. Please upload and check the file again.</div>';
+    renderImportInputForm();
 } elseif ($run == 3) {  // insert data
     $data = array();
     foreach ($_POST as $k => $v) {
@@ -1715,6 +2625,8 @@ if ($run == 2) {  // file provided
             $data[intval($pieces[1])]['Fundort_engl'] = $v;
         } elseif ($pieces[0] == 'quadrantsub') {
             $data[intval($pieces[1])]['quadrant_sub'] = $v;
+        } elseif ($pieces[0] == 'importline') {
+            $data[intval($pieces[1])]['importLine'] = intval($v);
         } elseif (    $pieces[0] == 'HerbNummer'    || $pieces[0] == 'seriesID'   || $pieces[0] == 'taxonID' || $pieces[0] == 'SammlerID'
                    || $pieces[0] == 'CollNummer'
                    || $pieces[0] == 'collectionID'  || $pieces[0] == 'Nummer'     || $pieces[0] == 'Datum'   || $pieces[0] == 'Datum2'
@@ -1726,15 +2638,38 @@ if ($run == 2) {  // file provided
         }
     }
 
-    // the real database-insert happens down below to show what the DB returns
-
-    echo '<div id="import_tasks">' . count($data) . ((count($data) > 1) ? " entries are" : " entry is") . " to be imported</div>\n";
-    echo '<div id="import_errors" class="error">' . "\n";
-
+    // Validate the submitted values again before any database changes.
+    $flagError = '';
+    foreach ($data as $row) {
+        foreach (array('digital_image', 'digital_image_obs', 'observation') as $flag) {
+            if (array_key_exists($flag, $row) && !SpecimenImportValidation::isValidFlag($row[$flag])) {
+                $flagLabel = array('digital_image' => 'digitalImage', 'digital_image_obs' => 'digitalImageObs', 'observation' => 'observation')[$flag];
+                $flagError = 'Invalid value for ' . $flagLabel . '. Only empty, 0 or 1 is allowed; no records were imported.';
+                break 2;
+            }
+        }
+    }
+    if ($flagError !== '') {
+        echo '<div class="error">' . htmlspecialchars($flagError, ENT_QUOTES, 'UTF-8') . '</div>';
+    } else {
     $autocomplete = Autocomplete::Load();
-
-    $imported = 0;
-    for ($i = 0; $i < count($data); $i++) {
+    $outcomes = array('imported' => array(), 'not_selected' => array(), 'already_present' => array(), 'duplicates' => array(), 'errors' => array(), 'excluded' => array());
+    if (!empty($_POST['duplicateRows']) && is_array($_POST['duplicateRows'])) {
+        foreach ($_POST['duplicateRows'] as $duplicate) {
+            if (is_array($duplicate)) {
+                $outcomes['duplicates'][] = array('herbNumber' => $duplicate['herbNumber'] ?? '', 'line' => intval($duplicate['line'] ?? 0), 'reason' => 'Identical to line ' . intval($duplicate['keptLine'] ?? 0) . '; processed only once.');
+            }
+        }
+    }
+    if (!empty($_POST['excludedRows']) && is_array($_POST['excludedRows'])) {
+        foreach ($_POST['excludedRows'] as $excluded) {
+            if (is_array($excluded)) {
+                $outcomes['excluded'][] = array('herbNumber' => $excluded['herbNumber'] ?? '', 'line' => intval($excluded['line'] ?? 0), 'reason' => $excluded['reason'] ?? '');
+            }
+        }
+    }
+    foreach ($data as $i => $row) {
+        $outcome = array('herbNumber' => $row['HerbNummer'] ?? '', 'line' => $row['importLine'] ?? 0, 'reason' => '');
         if (   $data[$i]['position'] == 0
             || ($data[$i]['position'] == 1 && !empty($data[$i]['similarID']))
             || (!empty($data[$i]['importTaxa']) && ($data[$i]['position'] == 1 || $data[$i]['position'] == 2))) {
@@ -1746,8 +2681,8 @@ if ($run == 2) {  // file provided
                 // check again if taxon name is not existing in database
                 $results = $autocomplete->taxonWithHybrids(array('exact' => $data[$i]['importTaxa']));
                 if(count($results) > 1){
-                  echo "WARNING: " . count($results) . " identical entries of the same taxon name found in database: "
-                    . $data[$i]['importTaxa'] . " - import of specimen skipped<br>\n";
+                  $outcome['reason'] = count($results) . ' identical entries of the taxon name found: ' . $data[$i]['importTaxa'];
+                  $outcomes['errors'][] = $outcome;
                   continue;
                 } else
                 if(count($results) == 0) {
@@ -1756,7 +2691,8 @@ if ($run == 2) {  // file provided
                     $data[$i]['taxonID'] = $result['taxonID'];
                   }
                   else {
-                    echo $data[$i]['importTaxa'] . ": " . $result['error'] . "<br>\n";
+                    $outcome['reason'] = $data[$i]['importTaxa'] . ': ' . $result['error'];
+                    $outcomes['errors'][] = $outcome;
                     continue;  // abort the insertion of this taxon and the specimen because something went very wrong
                   }
                 } else {
@@ -1765,7 +2701,7 @@ if ($run == 2) {  // file provided
             }
             $sql = "SELECT specimen_ID FROM tbl_specimens_import WHERE 1 = 1";
             foreach ($data[$i] as $k => $v) {
-                if ($k != 'position' && $k != 'similarID' && $k != 'importTaxa' && $k != 'contentid') {
+                if ($k != 'position' && $k != 'similarID' && $k != 'importTaxa' && $k != 'contentid' && $k != 'importLine') {
                     if (strlen($v) > 0) {
                         $sql .= " AND $k = " . quoteString($v);
                     } else {
@@ -1828,17 +2764,82 @@ if ($run == 2) {  // file provided
                             specimen_ID = $specimen_ID,
                             pending = 1
                            WHERE contentID = " . makeInt($data[$i]['contentid']));
-                $imported++;
+                $outcomes['imported'][] = $outcome;
+            } else {
+                $outcomes['already_present'][] = $outcome;
             }
+        } else {
+            $outcome['reason'] = 'No taxon action selected.';
+            $outcomes['not_selected'][] = $outcome;
         }
     }
+    $outcomeLabels = array(
+        'imported' => 'Imported into the specimen import area',
+        'not_selected' => 'Not selected for import',
+        'already_present' => 'Already present in the specimen import area',
+        'duplicates' => 'Identical duplicate rows omitted',
+        'excluded' => 'Excluded during validation',
+        'errors' => 'Import errors',
+    );
+    $processContext = $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY];
+    $processContext['report_content'] = buildImportResultsReport($outcomes, $outcomeLabels, $processContext);
+    $_SESSION[IMPORT_SPECIMENS_PROCESS_SESSION_KEY] = $processContext;
+    $totalOutcomes = array_sum(array_map('count', $outcomes));
+    echo '<div class="summary">' . $totalOutcomes . ' file row(s) accounted for. ';
+    foreach ($outcomeLabels as $key => $label) {
+        echo htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . ': <strong>' . count($outcomes[$key]) . '</strong>. ';
+    }
+    $geographicResults = collectImportGeographicResults($outcomes, $outcomeLabels, $processContext);
+    echo 'Geographic warning rows: <strong>' . count($geographicResults) . '</strong>.';
     echo "</div>\n";
-    echo '<div id="import_success">' . $imported . (($imported > 1) ? " entries have" : " entry has") . " been imported </div>\n";
+    echo '<div class="action-buttons"><input type="hidden" name="import_process_token" value="'
+       . htmlspecialchars($processContext['token'], ENT_QUOTES, 'UTF-8') . '">'
+       . '<button type="submit" name="archive_import_process" value="1">Download import archive</button>'
+       . '<button type="submit" name="reset_import_process" value="1" form="reset_import_form">Start new import process</button></div>';
+    if ($geographicResults) {
+        echo '<div class="panel" style="background:#ffae42;color:#241400;border-color:#bd6200"><div class="panel-heading">Geographic assignment warnings (' . count($geographicResults) . ')</div><p>Warnings are shown for all affected rows, including imported records.</p><ul>';
+        foreach ($geographicResults as $entry) {
+            $location = trim($entry['country'] . (($entry['country'] !== '' && $entry['province'] !== '') ? ', ' : '') . $entry['province']);
+            echo '<li>Line ' . intval($entry['line']) . ': '
+               . htmlspecialchars($entry['herbNumber'] !== '' ? $entry['herbNumber'] : '(no herbNumber)', ENT_QUOTES, 'UTF-8')
+               . ($location !== '' ? ' — ' . htmlspecialchars($location, ENT_QUOTES, 'UTF-8') : '')
+               . ' — ' . htmlspecialchars($entry['result'], ENT_QUOTES, 'UTF-8') . ' — '
+               . htmlspecialchars($entry['warning'], ENT_QUOTES, 'UTF-8') . '</li>';
+        }
+        echo '</ul></div>';
+    } elseif (array_key_exists('geo_check_requested', $processContext) && !$processContext['geo_check_requested']) {
+        echo '<div class="panel info-panel">Geographic assignment check was not selected.</div>';
+    }
+    foreach ($outcomeLabels as $key => $label) {
+        if (empty($outcomes[$key])) {
+            continue;
+        }
+        echo '<div class="panel' . ($key === 'errors' ? ' error' : '') . '"><div class="panel-heading">'
+           . htmlspecialchars($label, ENT_QUOTES, 'UTF-8') . ' (' . count($outcomes[$key]) . ')</div><ul>';
+        foreach ($outcomes[$key] as $item) {
+            $herbNumber = trim((string)$item['herbNumber']);
+            echo '<li>' . (($item['line'] > 0) ? 'Line ' . intval($item['line']) . ': ' : '')
+               . (($herbNumber !== '') ? htmlspecialchars($herbNumber, ENT_QUOTES, 'UTF-8') : '(no herbNumber)')
+               . (($item['reason'] !== '') ? ' — ' . htmlspecialchars((string)$item['reason'], ENT_QUOTES, 'UTF-8') : '') . '</li>';
+        }
+        echo "</ul></div>\n";
+    }
+    }
 } else {    // show upload form
-    renderImportInputForm($downloadUrl);
+    if ($pageNotice !== '') {
+        echo '<div class="notice">' . htmlspecialchars($pageNotice) . "</div>\n";
+    }
+    renderImportInputForm($downloadUrl, $checkGeographicAssignments);
 }
 
 ?></form>
+<?php if (!empty($validationExportToken)): ?>
+<form id="validation_export_form" method="post" action="<?php echo htmlspecialchars($_SERVER['SCRIPT_NAME'], ENT_QUOTES, 'UTF-8'); ?>"></form>
+<?php endif; ?>
+<?php if ($run === 2 || $run === 3): ?>
+<form id="reset_import_form" method="post" action="<?php echo htmlspecialchars($_SERVER['SCRIPT_NAME'], ENT_QUOTES, 'UTF-8'); ?>"></form>
+<?php endif; ?>
+</div>
 
 </body>
 </html>

@@ -6,6 +6,7 @@ require __DIR__ . '/vendor/autoload.php';
 use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -53,12 +54,14 @@ use Jacq\Services\Permission;
 
 <?php
 if (!empty($_POST['submitUpdate']) && Permission::has('litPer')) {
+    $settings = Settings::Load();
     $sqldata = "periodical = " . quoteString($_POST['periodical']) . ",
                 periodical_full = " . quoteString($_POST['periodical_full']) . ",
                 tl2_number = " . quoteString($_POST['tl2_number']) . ",
                 bph_number = " . quoteString($_POST['bph_number']) . ",
                 ipni_ID = " . quoteString($_POST['ipni_ID']) . ",
-                successor_ID = " . (($_POST['successor']) ? makeInt($_POST['successorIndex']) : 'NULL');
+                successor_ID = " . (($_POST['successor']) ? makeInt($_POST['successorIndex']) : 'NULL')
+             . (($settings->get('trigger', 'tbl_lit_periodicals')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
     if (intval($_POST['ID'])) {
         $sql = "UPDATE tbl_lit_periodicals SET
                  $sqldata
@@ -71,7 +74,9 @@ if (!empty($_POST['submitUpdate']) && Permission::has('litPer')) {
     }
     $result = dbi_query($sql);
     $id = (intval($_POST['ID'])) ? intval($_POST['ID']) : dbi_insert_id();
-    Log::litPeriodicals($id, $updated);
+    if (!$settings->get('trigger', 'tbl_lit_periodicals')) {
+        Log::litPeriodicals($id, $updated);
+    }
 
     echo "<script language=\"JavaScript\">\n";
     echo "  window.opener.document.f.periodical.value = \"" . addslashes($_POST['periodical']) . " <$id>\";\n";

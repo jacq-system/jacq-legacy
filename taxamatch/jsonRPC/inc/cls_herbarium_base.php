@@ -10,16 +10,17 @@
 class cls_herbarium_base {
     /**
      * NameParser instance for interfacing with GNA nameParser service
-     * @var NameParser
+     * @var NameParser|null
      */
-    protected $nameParser = NULL;
+    protected ?NameParser $nameParser = NULL;
     
     /*******************\
     |                   |
     |  public functions |
     |                   |
     \*******************/
-    public function __construct() {
+    public function __construct()
+    {
         // create an instance of the nameParser class
         $this->nameParser = new NameParser();
     }
@@ -35,7 +36,8 @@ class cls_herbarium_base {
      * @param string $taxon taxon string to parse
      * @return array parts of the parsed string
      */
-    protected function _tokenizeTaxa($taxon) {
+    protected function _tokenizeTaxa($taxon)
+    {
         global $options;
 
         $result = array('genus' => '',
@@ -69,7 +71,7 @@ class cls_herbarium_base {
             return $result;
 
         // get the subgenus (if it exists)
-        if (substr($atoms[$pos]['sub'], 0, 1) == '(' && substr($atoms[$pos]['sub'], -1, 1) == ')') {
+        if (str_starts_with($atoms[$pos]['sub'], '(') && str_ends_with($atoms[$pos]['sub'], ')')) {
             $result['subgenus'] = substr($atoms[$pos]['sub'], 1, strlen($atoms[$pos]['sub']) - 2);
             $pos++;
             if ($pos >= $maxatoms)
@@ -147,7 +149,8 @@ class cls_herbarium_base {
      * @param bool $trim skip delimiters at the beginning
      * @return array {'pos','len','sub'} of the atomized string
      */
-    protected function _atomizeString($string, $delimiter, $trim = true) {
+    protected function _atomizeString($string, $delimiter, $trim = true)
+    {
         if (strlen($string) == 0)
             return array(array('pos' => 0, 'len' => 0, 'sub' => ''));
 
@@ -186,10 +189,12 @@ class cls_herbarium_base {
      * @param array $needle items to compare
      * @return mixed|bool key of found match or false
      */
-    protected function _isEqual($text, $needle) {
+    protected function _isEqual($text, $needle)
+    {
         foreach ($needle as $key => $val) {
-            if ($text == $val)
+            if ($text == $val) {
                 return $key;
+            }
         }
 
         return false;
@@ -206,7 +211,8 @@ class cls_herbarium_base {
      * @param array $needle stack of needles to search for
      * @return array|bool found match {'pos','key'} or false
      */
-    protected function _findInAtomizedArray($haystack, $needle) {
+    protected function _findInAtomizedArray($haystack, $needle)
+    {
         foreach ($haystack as $hayKey => $hayVal) {
             foreach ($needle as $neeKey => $neeVal) {
                 if ($neeVal == $hayVal['sub'])
@@ -225,11 +231,12 @@ class cls_herbarium_base {
      * (if wanted) the end of a word.
      *
      * @param string $text word to be treated
-     * @param bool[optional] $stripEndings deal with variant endings if true
-     * @param bool[optional] $ucFirst write the first character uppercase
+     * @param bool $stripEndings [optional] deal with variant endings if true
+     * @param bool $ucFirst [optional] write the first character uppercase
      * @return string the treated word
      */
-    protected function _near_match($text, $stripEndings = false, $ucFirst = false) {
+    protected function _near_match($text, $stripEndings = false, $ucFirst = false)
+    {
         $text = strtolower(trim($text));
 
         if (!$text)
@@ -244,7 +251,7 @@ class cls_herbarium_base {
             'ts' => 's', 'wr' => 'r', 'x' => 'z');
 
         foreach ($change as $k => $v) {
-            if (substr($text, 0, strlen($k)) == $k) {
+            if (str_starts_with($text, $k)) {
                 $text = $v . substr($text, strlen($k));
                 break;
             }
@@ -279,7 +286,7 @@ class cls_herbarium_base {
          * -is (includes -us, -ys, -es), -im (was -um) and -as (-os)
          * translate them all to -a
          */
-        if (strlen($text) > 4 && $stripEndings && (substr($text, -2) == 'is' || substr($text, -2) == 'im' || substr($text, -2) == 'as')) {
+        if (strlen($text) > 4 && $stripEndings && (str_ends_with($text, 'is') || str_ends_with($text, 'im') || str_ends_with($text, 'as'))) {
             $text = substr($text, 0, -2) . 'a';
         }
 
@@ -295,7 +302,8 @@ class cls_herbarium_base {
      * @param array $parts genus, subgenus, epithet, author, rank, subepithet, subauthor
      * @return string taxon
      */
-    protected function _formatTaxon($parts) {
+    protected function _formatTaxon($parts)
+    {
         global $options;
 
         $taxon = $parts['genus']
@@ -303,7 +311,7 @@ class cls_herbarium_base {
                 . (($parts['epithet']) ? " " . $parts['epithet'] : '')
                 . (($parts['author']) ? " " . $parts['author'] : '');
         if ($parts['rank'] >= 1 && $parts['rank'] <= 5) {
-            $taxon .= $options['taxonRankTokens'][$rank . 'a']
+            $taxon .= $options['taxonRankTokens'][$parts['rank'] . 'a']
                     . (($parts['subepithet']) ? " " . $parts['subepithet'] : '')
                     . (($parts['subauthor']) ? " " . $parts['subauthor'] : '');
         }

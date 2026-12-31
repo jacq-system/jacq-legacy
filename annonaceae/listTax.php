@@ -7,6 +7,14 @@ $scriptName = htmlspecialchars($_SERVER['SCRIPT_NAME']);  // $_SERVER['PHP_SELF'
 $scriptDir = dirname($scriptName);
 $nrSel = (isset($_GET['nr'])) ? intval($_GET['nr']) : 0;
 
+if (!isset($_SESSION['taxGenus']))     { $_SESSION['taxGenus'] = ""; }
+if (!isset($_SESSION['taxSpecies']))   { $_SESSION['taxSpecies'] = ""; }
+if (!isset($_SESSION['taxAuthor']))    { $_SESSION['taxAuthor'] = ""; }
+if (!isset($_SESSION['taxCollector'])) { $_SESSION['taxCollector'] = ""; }
+if (!isset($_SESSION['taxNumber']))    { $_SESSION['taxNumber'] = ''; }
+if (!isset($_SESSION['taxDate']))      { $_SESSION['taxDate'] = ''; }
+if (!isset($_SESSION['taxType']))      { $_SESSION['taxType'] = 0; }
+
 if (isset($_POST['search'])) {
     if ($_POST['collector'] || $_POST['number'] || $_POST['date']) {
         $_SESSION['taxType']      = 4;

@@ -6,6 +6,7 @@ require __DIR__ . '/vendor/autoload.php';
 use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Settings;
 
 ?><!DOCTYPE HTML PUBLIC "-//W3C//DTD HTML 4.01 Transitional//EN"
        "http://www.w3.org/TR/html4/transitional.dtd">
@@ -43,19 +44,24 @@ if (!empty($_POST['submitUpdate']) && Permission::has('specim')) {
         }
     }
     if ($sw) {
+        $settings = Settings::Load();
         if (intval($_POST['ID'])) {
             $sql = "UPDATE tbl_specimens_series SET
-                     series = '" . dbi_escape_string($_POST['series']) . "'
+                     series = '" . dbi_escape_string($_POST['series']) . "'"
+                 . (($settings->get('trigger', 'tbl_specimens_series')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                     WHERE seriesID = " . intval($_POST['ID']);
             $updated = 1;
         } else {
-            $sql = "INSERT INTO tbl_specimens_series (series)
-                    VALUES ('" . dbi_escape_string($_POST['series']) . "')";
+            $sql = "INSERT INTO tbl_specimens_series SET
+                     series = '" . dbi_escape_string($_POST['series']) . "'"
+                 . (($settings->get('trigger', 'tbl_specimens_series')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $updated = 0;
         }
         $result = dbi_query($sql);
         $id = (intval($_POST['ID'])) ? intval($_POST['ID']) : dbi_insert_id();
-        Log::specimensSeries($id, $updated);
+        if (!$settings->get('trigger', 'tbl_specimens_series')) {
+            Log::specimensSeries($id, $updated);
+        }
 
         if ($result) {
             echo "<script language=\"JavaScript\">\n"
@@ -84,6 +90,9 @@ $row = mysqli_fetch_array($result);
 $cf = new Cssf();
 
 echo "<input type=\"hidden\" name=\"ID\" value=\"" . ($row['seriesID'] ?? "") . "\">\n";
+if (!empty($row['seriesID'])) {
+    $cf->label(2, 0.5, "&lowast;", "list_log_series.php?sel=" . intval($row['seriesID']) . "\" target=\"_blank", "log");
+}
 $cf->label(6, 0.5, "ID");
 $cf->text(6, 0.5, "&nbsp;" . (($row['seriesID']) ?? "new"));
 $cf->label(6, 2, "series");

@@ -246,6 +246,7 @@ if (isset($_GET['sel'])) {
         }
 
         if (!$blocked) {
+            $settings = Settings::Load();
             if (intval($_POST['taxonID'])) {
                 $p_taxonID = intval($_POST['taxonID']);
                 if (intval($p_rankIndex) && intval($p_genIndex)) {
@@ -268,10 +269,13 @@ if (isset($_GET['sel'])) {
                              subformaID = "          . makeInt($p_subformaIndex) . ",
                              subforma_authorID = "   . makeInt($p_subforauthorIndex) . ",
                              annotation = "          . quoteString($_POST['annotation']) . ",
-                             external = "            . (($p_external) ? 1 : 0) . "
+                             external = "            . (($p_external) ? 1 : 0)
+                         . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                             WHERE taxonID = '" . intval($_POST['taxonID']) . "'";
                     $result = dbi_query($sql);
-                    Log::species($p_taxonID,1);
+                    if (!$settings->get('trigger', 'tbl_tax_species')) {
+                        Log::species($p_taxonID, 1);
+                    }
                     if (!$p_external) {
                         // check any used epitheta and authors and make them internal if still external
                         clearExternal('epithets', $p_speciesIndex);
@@ -307,11 +311,14 @@ if (isset($_GET['sel'])) {
                          forma_authorID = " . makeInt($p_forauthorIndex) . ",
                          subformaID = " . makeInt($p_subformaIndex) . ",
                          subforma_authorID = " . makeInt($p_subforauthorIndex) . ",
-                         annotation = " . quoteString($_POST['annotation']);
+                         annotation = " . quoteString($_POST['annotation'])
+                     . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
                 $result = dbi_query($sql);
                 if ($result) {
                     $p_taxonID = dbi_insert_id();
-                    Log::species($p_taxonID, 0);
+                    if (!$settings->get('trigger', 'tbl_tax_species')) {
+                        Log::species($p_taxonID, 0);
+                    }
                 } else {
                     $taxonID = 0;
                 }
@@ -415,7 +422,7 @@ if (mysqli_num_rows($result) > 0) {
     }
     function editHybrids(sel) {
       target  = "editHybrids.php?ID=" + encodeURIComponent(sel);
-      MeinFenster = window.open(target,"editHybrids","width=900,height=260,top=50,left=50,scrollbars=yes,resizable=yes");
+      MeinFenster = window.open(target,"editHybrids","width=900,height=420,top=50,left=50,scrollbars=yes,resizable=yes");
       MeinFenster.focus();
     }
     function searchAuthor() {
@@ -724,6 +731,9 @@ if ($p_taxonID) {
     }
 } else {
     $text = "<span style=\"background-color: #66FF66\">&nbsp;<b>new</b>&nbsp;</span>";
+}
+if ($p_taxonID) {
+    $cf->label(2, 0.5, "&lowast;", "list_log_species.php?sel=" . intval($p_taxonID) . "\" target=\"_blank", "log");
 }
 $cf->label(10, 0.5, "taxonID");
 $cf->text(10, 0.5, "&nbsp;" . $text);

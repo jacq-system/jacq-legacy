@@ -13,11 +13,12 @@ $jaxon = jaxon();
 $jaxon->app()->setup(__DIR__ . '/inc/jacqJaxonConfig.php');
 
 $db = DbAccess::ConnectTo('INPUT');
+$error = '';
 
 if (isset($_GET['ID'])) {
     $id = intval($_GET['ID']);
 
-    $row = $db->queryCatch("SELECT taxon_ID_fk, parent_1_ID, parent_2_ID
+    $row = $db->queryCatch("SELECT taxon_ID_fk, parent_1_ID, parent_2_ID, parent_3_ID
                             FROM tbl_tax_hybrids
                             WHERE taxon_ID_fk = '$id'")
               ->fetch_array();
@@ -39,47 +40,55 @@ if (isset($_GET['ID'])) {
             $p_parent_2Index = 0;
             $p_parent_2 = "";
         }
+        $p_parent_3Index = intval($row['parent_3_ID'] ?? 0);
+        $p_parent_3 = $p_parent_3Index ? Tools::getScientificName($p_parent_3Index) : '';
     } else {
         $newHybrid = true;
-        $p_parent_1Index = $p_parent_2Index = 0;
-        $p_parent_1 = $p_parent_2 = "";
+        $p_parent_1Index = $p_parent_2Index = $p_parent_3Index = 0;
+        $p_parent_1 = $p_parent_2 = $p_parent_3 = "";
     }
 } else {
     // reload oder update
     $id = intval($_POST['ID'] ?? 0);
     $p_parent_1 = $_POST['parent_1'] ?? '';
-    $p_parent_1Index = (strlen(trim($_POST['parent_1'] ?? "")) > 0) ? intval($_POST['parent_1Index']) : 0;
+    $p_parent_1Index = (strlen(trim($_POST['parent_1'] ?? "")) > 0) ? intval($_POST['parent_1Index'] ?? 0) : 0;
     $p_parent_2 = $_POST['parent_2'] ?? '';
-    $p_parent_2Index = (strlen(trim($_POST['parent_2'] ?? "")) > 0) ? intval($_POST['parent_2Index']) : 0;
+    $p_parent_2Index = (strlen(trim($_POST['parent_2'] ?? "")) > 0) ? intval($_POST['parent_2Index'] ?? 0) : 0;
 
-    $row = $db->queryCatch("SELECT taxon_ID_fk 
+    $row = $db->queryCatch("SELECT taxon_ID_fk, parent_3_ID
                             FROM tbl_tax_hybrids 
                             WHERE taxon_ID_fk = '$id'")
               ->fetch_array();
     $newHybrid = empty($row['taxon_ID_fk']);
+    // Preserve the third parent if an older open form submits without this field.
+    $p_parent_3Index = array_key_exists('parent_3', $_POST) ? intval($_POST['parent_3Index'] ?? 0) : intval($row['parent_3_ID'] ?? 0);
+    $p_parent_3 = $_POST['parent_3'] ?? ($p_parent_3Index ? Tools::getScientificName($p_parent_3Index) : '');
 
     if (!empty($_POST['submitUpdate']) && Permission::has('editor')) {
-        if (Tools::extractID($p_parent_1) != "NULL" && Tools::extractID($p_parent_2) != "NULL") {   // both parents must be set
+        $parent3 = trim($p_parent_3) === '' ? '0' : Tools::extractID($p_parent_3);
+        if (Tools::extractID($p_parent_1) != "NULL" && Tools::extractID($p_parent_2) != "NULL" && $parent3 != 'NULL') {
             if ($newHybrid) {
                 $sql = "INSERT INTO tbl_tax_hybrids SET
                          taxon_ID_fk = '$id',
                          parent_1_ID = " . Tools::extractID($p_parent_1) . ",
-                         parent_2_ID = " . Tools::extractID($p_parent_2);
+                         parent_2_ID = " . Tools::extractID($p_parent_2) . ",
+                         parent_3_ID = " . $parent3;
             } else {
                 $sql = "UPDATE tbl_tax_hybrids SET
                          parent_1_ID = " . Tools::extractID($p_parent_1) . ",
-                         parent_2_ID = " . Tools::extractID($p_parent_2) . "
+                         parent_2_ID = " . Tools::extractID($p_parent_2) . ",
+                         parent_3_ID = " . $parent3 . "
                         WHERE taxon_ID_fk = '$id'";
             }
             $result = $db->queryCatch($sql);
-        }
-
-        echo "<html lang='en'><head></head>\n<body>\n"
+            echo "<html lang='en'><head></head>\n<body>\n"
            . "<script language=\"JavaScript\">\n"
            . "  self.close()\n"
            . "</script>\n"
            . "</body>\n</html>\n";
-        die();
+            die();
+        }
+        $error = 'Select valid taxa for the first two parents and, if provided, the third parent.';
     }
 }
 
@@ -117,14 +126,13 @@ if (isset($_GET['ID'])) {
         {
             const parent1index = $('#parent_1Index');
             const parent2index = $('#parent_2Index');
+            const parent3index = $('#parent_3Index');
 
-            Jacq.Jaxon.EditHybridsServer.checkParents($('#ID').val(), parent1index.val(), parent2index.val())
-            parent1index.change(function() {
-                Jacq.Jaxon.EditHybridsServer.checkParents($('#ID').val(), parent1index.val(), parent2index.val())
-            });
-            parent2index.change(function() {
-                Jacq.Jaxon.EditHybridsServer.checkParents($('#ID').val(), parent1index.val(), parent2index.val())
-            });
+            function checkParents() {
+                Jacq.Jaxon.EditHybridsServer.checkParents($('#ID').val(), parent1index.val(), parent2index.val(), parent3index.val());
+            }
+            checkParents();
+            parent1index.add(parent2index).add(parent3index).change(checkParents);
         });
     </script>
 </head>
@@ -146,16 +154,20 @@ $cf->inputJqAutocomplete(8, 2.5, 51, "parent_1", $p_parent_1, $p_parent_1Index, 
 $cf->label(8, 6.5, "2nd Parent");
 $cf->inputJqAutocomplete(8, 6.5, 51, "parent_2", $p_parent_2, $p_parent_2Index, "index_jq_autocomplete.php?field=taxon", 500, 2);
 
-echo "<div style='position:absolute; left: 8em; top: 10.5em' id='alertbox'></div>";
+$cf->label(8, 10.5, "3rd Parent (optional)");
+$cf->inputJqAutocomplete(8, 10.5, 51, "parent_3", $p_parent_3, $p_parent_3Index, "index_jq_autocomplete.php?field=taxon", 500, 2);
 
-$cf->buttonSubmit(10, 14, "reload", " Reload ");
-$cf->buttonJavaScript(16, 14, " Reset ", "self.location.href='editHybrids.php?ID=$id'");
+echo "<div style='position:absolute; left: 8em; top: 14.5em; color: red'>" . htmlspecialchars($error, ENT_QUOTES, 'UTF-8') . "</div>";
+echo "<div style='position:absolute; left: 8em; top: 16.5em' id='alertbox'></div>";
+
+$cf->buttonSubmit(10, 20, "reload", " Reload ");
+$cf->buttonJavaScript(16, 20, " Reset ", "self.location.href='editHybrids.php?ID=$id'");
 
 if (Permission::has('editor')) {
     if ($newHybrid) {
-        $cf->buttonSubmit(31, 14, "submitUpdate", " Insert ");
+        $cf->buttonSubmit(31, 20, "submitUpdate", " Insert ");
     } else {
-        $cf->buttonSubmit(31, 14, "submitUpdate", " Update ");
+        $cf->buttonSubmit(31, 20, "submitUpdate", " Update ");
     }
 }
 ?>

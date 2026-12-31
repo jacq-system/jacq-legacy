@@ -47,10 +47,16 @@ function taxonWithFamily($row)
     return $text;
 } // end taxonWithFamily
 
+if (!isset($_SESSION['indOrTyp']) || !isset($_SESSION['indOrder'])) {
+    $_SESSION['indOrder'] = "family, genus, epithet, author, epithet1, author1, "
+                          . "epithet2, author2, epithet3, author3, epithet4, author4, epithet5, author5";
+    $_SESSION['indOrTyp'] = 1;
+}
+
 if (!empty($_GET['t'])) {
-    $type = 1;  // taxonID ist die F�hrungs-ID
+    $type = 1;  // taxonID is the leading ID
 } else {
-    $type = 2;  // citationID ist die F�hrungs-ID
+    $type = 2;  // citationID is the leading ID
 }
 $id = intval($_GET['ID']);
 if ($type == 2) {

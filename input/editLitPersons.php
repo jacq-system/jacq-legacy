@@ -8,6 +8,7 @@ use Jacq\Services\Display;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 if (isset($_GET['new'])) {
     $sql ="SELECT citationID, suptitel, le.autor as editor, la.autor, l.periodicalID, lp.periodical, vol, part, jahr, pp
@@ -79,8 +80,7 @@ if (isset($_GET['new'])) {
         $updated = 0;
     }
     $result = dbi_query($sql);
-        $p_lit_persons_ID = (intval($_POST['lit_persons_ID'])) ?: dbi_insert_id();
-        Log::litTax($p_lit_persons_ID, $updated);
+    $p_lit_persons_ID = (intval($_POST['lit_persons_ID'])) ?: dbi_insert_id();
     if ($result) {
         echo "<html><head>\n"
            . "<script language=\"JavaScript\">\n"

@@ -7,6 +7,7 @@ use Jacq\Cssf;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
 use Jacq\Services\Tools;
+use Jacq\Settings;
 
 $update = (isset($_GET['update'])) ? intval($_GET['update']) : 0;
 
@@ -58,26 +59,33 @@ if (!empty($_POST['submitUpdate'])) {
         } else {
             $lock = "";
         }
+        $settings = Settings::Load();
         if (intval($_POST['ID'])) {
             $id = intval($_POST['ID']);
             if (strlen(trim($_POST['family'])) > 0 && intval($_POST['category'])) {
                 $sql = "UPDATE tbl_tax_families SET
                          family = " . quoteString($_POST['family']) . ",
                          categoryID = " . makeInt($_POST['category']) . "
-                         $lock
+                         $lock"
+                     . (($settings->get('trigger', 'tbl_tax_families')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
                         WHERE familyID = '" . intval($_POST['ID']) . "'";
                 $result = dbi_query($sql);
-                Log::families($id, 1);
+                if (!$settings->get('trigger', 'tbl_tax_families')) {
+                    Log::families($id, 1);
+                }
             }
         } else {
             $sql = "INSERT INTO tbl_tax_families SET
                      family = " . quoteString($_POST['family']) . ",
                      categoryID = " . makeInt($_POST['category']) . "
-                     $lock";
+                     $lock"
+                 . (($settings->get('trigger', 'tbl_tax_families')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
             $result = dbi_query($sql);
             if ($result) {
                 $id = dbi_insert_id();
-                Log::families($id,0);
+                if (!$settings->get('trigger', 'tbl_tax_families')) {
+                    Log::families($id, 0);
+                }
             } else {
                 $id = 0;
             }

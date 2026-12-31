@@ -6,6 +6,7 @@ require __DIR__ . '/vendor/autoload.php';
 use Jacq\JsonRPCClient_v1;
 use Jacq\Services\Log;
 use Jacq\Services\Permission;
+use Jacq\Services\SpecimenImportValidation;
 use Jacq\TaxonTokenizer;
 
 const UPDATE_SPECIMENS_MAX_FILE_SIZE = 8000000;
@@ -478,6 +479,14 @@ function storeUpdateProcessInputFile($sourcePath, $inputName, &$error = '')
     return true;
 }
 
+function formatUpdatedFieldNames(array $fields)
+{
+    $definitions = getUpdateFieldDefinitions();
+    return implode(', ', array_map(function ($field) use ($definitions) {
+        return isset($definitions[$field]) ? $definitions[$field]['label'] : $field;
+    }, $fields));
+}
+
 function buildUpdateResultsReport(array $updateResults, array $context = array())
 {
     $successCount = 0;
@@ -498,15 +507,22 @@ function buildUpdateResultsReport(array $updateResults, array $context = array()
     $lines[] = 'Successful rows: ' . $successCount;
     $lines[] = 'Failed rows: ' . $errorCount;
     $lines[] = '';
-    $lines[] = "Row\tSpecimen\tSuccess\tMessage\tChanged Fields";
+    $lines[] = 'Input country and province are values from the update file; the check can also use selected database values.';
+    $lines[] = "Line\therbNumber (input)\tcountryName (input)\tprovince (input)\tSpecimen\tSuccess\tMessage\tChanged Fields\tSelected checked\tSelected accessible\tGeographic warnings";
 
     foreach ($updateResults as $result) {
         $lines[] = implode("\t", array(
-            (string)$result['rowKey'],
+            (string)($result['lineNumber'] ?? $result['rowKey']),
+            str_replace(array("\r", "\n", "\t"), ' ', (string)($result['inputHerbNummer'] ?? '')),
+            str_replace(array("\r", "\n", "\t"), ' ', (string)($result['inputCountry'] ?? '')),
+            str_replace(array("\r", "\n", "\t"), ' ', (string)($result['inputProvince'] ?? '')),
             (string)$result['specimen_ID'],
             !empty($result['success']) ? 'yes' : 'no',
             str_replace(array("\r", "\n", "\t"), ' ', (string)$result['message']),
-            implode(', ', $result['changedFields']),
+            formatUpdatedFieldNames($result['changedFields']),
+            (string)($result['checked'] ?? ''),
+            (string)($result['accessible'] ?? ''),
+            str_replace(array("\r", "\n", "\t"), ' ', implode(' ', $result['geoWarnings'] ?? array())),
         ));
     }
 
@@ -596,49 +612,51 @@ function getUpdateFieldDefinitions()
     }
 
     $definitions = array(
-        'CollNummer' => array('label' => 'CollNummer', 'type' => 'string'),
-        'identstatusID' => array('label' => 'Ident Status', 'type' => 'int'),
-        'taxonID' => array('label' => 'Taxon', 'type' => 'int'),
-        'SammlerID' => array('label' => 'Collector 1', 'type' => 'int'),
-        'Sammler_2ID' => array('label' => 'Collector 2', 'type' => 'int'),
-        'seriesID' => array('label' => 'Series', 'type' => 'int'),
-        'series_number' => array('label' => 'Series No.', 'type' => 'string'),
-        'Nummer' => array('label' => 'Nummer', 'type' => 'string'),
-        'alt_number' => array('label' => 'Alt Number', 'type' => 'string'),
-        'Datum' => array('label' => 'Date', 'type' => 'string'),
-        'Datum2' => array('label' => 'Date 2', 'type' => 'string'),
-        'det' => array('label' => 'det', 'type' => 'string'),
-        'typified' => array('label' => 'Typified', 'type' => 'string'),
-        'typusID' => array('label' => 'Type', 'type' => 'int'),
-        'taxon_alt' => array('label' => 'Taxon Alt', 'type' => 'string'),
-        'NationID' => array('label' => 'Nation', 'type' => 'int'),
-        'provinceID' => array('label' => 'Province', 'type' => 'int'),
-        'Fundort' => array('label' => 'Fundort', 'type' => 'string'),
-        'Fundort_engl' => array('label' => 'Fundort Engl.', 'type' => 'string'),
-        'habitat' => array('label' => 'Habitat', 'type' => 'string'),
-        'habitus' => array('label' => 'Habitus', 'type' => 'string'),
-        'Bemerkungen' => array('label' => 'Bemerkungen', 'type' => 'string'),
-        'Coord_N' => array('label' => 'N Deg', 'type' => 'numeric'),
-        'N_Min' => array('label' => 'N Min', 'type' => 'numeric'),
-        'N_Sec' => array('label' => 'N Sec', 'type' => 'numeric'),
-        'Coord_S' => array('label' => 'S Deg', 'type' => 'numeric'),
-        'S_Min' => array('label' => 'S Min', 'type' => 'numeric'),
-        'S_Sec' => array('label' => 'S Sec', 'type' => 'numeric'),
-        'Coord_W' => array('label' => 'W Deg', 'type' => 'numeric'),
-        'W_Min' => array('label' => 'W Min', 'type' => 'numeric'),
-        'W_Sec' => array('label' => 'W Sec', 'type' => 'numeric'),
-        'Coord_E' => array('label' => 'E Deg', 'type' => 'numeric'),
-        'E_Min' => array('label' => 'E Min', 'type' => 'numeric'),
-        'E_Sec' => array('label' => 'E Sec', 'type' => 'numeric'),
-        'quadrant' => array('label' => 'Quadrant', 'type' => 'numeric'),
-        'quadrant_sub' => array('label' => 'Quadrant Sub', 'type' => 'numeric'),
-        'exactness' => array('label' => 'Exactness', 'type' => 'numeric'),
-        'altitude_min' => array('label' => 'Alt Min', 'type' => 'numeric'),
-        'altitude_max' => array('label' => 'Alt Max', 'type' => 'numeric'),
-        'digital_image' => array('label' => 'Digital Image', 'type' => 'nullable_bool'),
-        'digital_image_obs' => array('label' => 'Digital Image Obs', 'type' => 'nullable_bool'),
-        'observation' => array('label' => 'Observation', 'type' => 'nullable_bool'),
-        'notes_internal' => array('label' => 'Internal Notes', 'type' => 'string'),
+        'CollNummer' => array('label' => 'collectionNumber', 'type' => 'string'),
+        'checked' => array('label' => 'checked', 'type' => 'bool'),
+        'accessible' => array('label' => 'accessible', 'type' => 'bool'),
+        'identstatusID' => array('label' => 'identificationStatus', 'type' => 'int'),
+        'taxonID' => array('label' => 'taxon', 'type' => 'int'),
+        'SammlerID' => array('label' => 'collectorTeam: primary', 'type' => 'int'),
+        'Sammler_2ID' => array('label' => 'collectorTeam: additional', 'type' => 'int'),
+        'seriesID' => array('label' => 'series', 'type' => 'int'),
+        'series_number' => array('label' => 'seriesNumber', 'type' => 'string'),
+        'Nummer' => array('label' => 'collectorNumber', 'type' => 'string'),
+        'alt_number' => array('label' => 'alternateNumber', 'type' => 'string'),
+        'Datum' => array('label' => 'dateBegin', 'type' => 'string'),
+        'Datum2' => array('label' => 'dateEnd', 'type' => 'string'),
+        'det' => array('label' => 'identifier', 'type' => 'string'),
+        'typified' => array('label' => 'typified', 'type' => 'string'),
+        'typusID' => array('label' => 'typus', 'type' => 'int'),
+        'taxon_alt' => array('label' => 'identificationHistory', 'type' => 'string'),
+        'NationID' => array('label' => 'countryName', 'type' => 'int'),
+        'provinceID' => array('label' => 'province', 'type' => 'int'),
+        'Fundort' => array('label' => 'collectingLocation', 'type' => 'string'),
+        'Fundort_engl' => array('label' => 'collectingLocationEngl', 'type' => 'string'),
+        'habitat' => array('label' => 'habitat', 'type' => 'string'),
+        'habitus' => array('label' => 'habitus', 'type' => 'string'),
+        'Bemerkungen' => array('label' => 'notes', 'type' => 'string'),
+        'Coord_N' => array('label' => 'latDegree (N)', 'type' => 'numeric'),
+        'N_Min' => array('label' => 'latMinute (N)', 'type' => 'numeric'),
+        'N_Sec' => array('label' => 'latSecond (N)', 'type' => 'numeric'),
+        'Coord_S' => array('label' => 'latDegree (S)', 'type' => 'numeric'),
+        'S_Min' => array('label' => 'latMinute (S)', 'type' => 'numeric'),
+        'S_Sec' => array('label' => 'latSecond (S)', 'type' => 'numeric'),
+        'Coord_W' => array('label' => 'longDegree (W)', 'type' => 'numeric'),
+        'W_Min' => array('label' => 'longMinute (W)', 'type' => 'numeric'),
+        'W_Sec' => array('label' => 'longSecond (W)', 'type' => 'numeric'),
+        'Coord_E' => array('label' => 'longDegree (E)', 'type' => 'numeric'),
+        'E_Min' => array('label' => 'longMinute (E)', 'type' => 'numeric'),
+        'E_Sec' => array('label' => 'longSecond (E)', 'type' => 'numeric'),
+        'quadrant' => array('label' => 'quadrant', 'type' => 'numeric'),
+        'quadrant_sub' => array('label' => 'quadrantSub', 'type' => 'numeric'),
+        'exactness' => array('label' => 'exactness', 'type' => 'numeric'),
+        'altitude_min' => array('label' => 'lowerAltitude', 'type' => 'numeric'),
+        'altitude_max' => array('label' => 'higherAltitude', 'type' => 'numeric'),
+        'digital_image' => array('label' => 'digitalImage', 'type' => 'nullable_bool'),
+        'digital_image_obs' => array('label' => 'digitalImageObs', 'type' => 'nullable_bool'),
+        'observation' => array('label' => 'observation', 'type' => 'nullable_bool'),
+        'notes_internal' => array('label' => 'internalNotes', 'type' => 'string'),
     );
 
     return $definitions;
@@ -728,28 +746,44 @@ function getUpdateImportHeaderSourceAliases()
     $aliases = array(
         'specimenid' => 'specimen_ID',
         'herbnummer' => 'HerbNummer',
+        'herbnumber' => 'HerbNummer',
         'collectionid' => 'collectionID',
         'collectionnumber' => 'CollNummer',
+        'checked' => 'checked',
+        'accessible' => 'accessible',
         'status' => 'identstatusID',
+        'identificationstatus' => 'identstatusID',
         'taxon' => 'taxonID',
         'sammler' => 'collector',
+        'collectorteam' => 'collector',
         'series' => 'seriesID',
         'seriesnumber' => 'series_number',
         'nummer' => 'Nummer',
+        'collectornumber' => 'Nummer',
         'altnumber' => 'alt_number',
+        'alternatenumber' => 'alt_number',
         'datum' => 'Datum',
+        'datebegin' => 'Datum',
         'datum2' => 'Datum2',
+        'dateend' => 'Datum2',
         'det' => 'det',
+        'identifier' => 'det',
         'typified' => 'typified',
         'typus' => 'typusID',
         'taxonalt' => 'taxon_alt',
+        'identificationhistory' => 'taxon_alt',
         'nationengl' => 'NationID',
+        'countryname' => 'NationID',
         'provinz' => 'provinceID',
+        'province' => 'provinceID',
         'fundort' => 'Fundort',
+        'collectinglocation' => 'Fundort',
         'fundortengl' => 'Fundort_engl',
+        'collectinglocationengl' => 'Fundort_engl',
         'habitat' => 'habitat',
         'habitus' => 'habitus',
         'bemerkungen' => 'Bemerkungen',
+        'notes' => 'Bemerkungen',
         'coordns' => 'lat_cardinal',
         'latdegree' => 'lat_deg',
         'latminute' => 'lat_min',
@@ -762,24 +796,33 @@ function getUpdateImportHeaderSourceAliases()
         'quadrantsub' => 'quadrant_sub',
         'exactness' => 'exactness',
         'altmin' => 'altitude_min',
+        'loweraltitude' => 'altitude_min',
         'altmax' => 'altitude_max',
+        'higheraltitude' => 'altitude_max',
         'digitalimage' => 'digital_image',
         'digitalimageobs' => 'digital_image_obs',
         'observation' => 'observation',
         'notesinternal' => 'notes_internal',
+        'internalnotes' => 'notes_internal',
     );
 
     return $aliases;
 }
 
-function mapUpdateHeaderColumns(array $headerRow, &$error = '')
+function mapUpdateHeaderColumns(array $headerRow, &$error = '', &$unknownHeaders = array())
 {
     $aliases = getUpdateImportHeaderSourceAliases();
     $columnMap = array();
+    $unknownHeaders = array();
 
     foreach ($headerRow as $index => $headerText) {
         $normalizedHeader = normalizeUpdateImportHeaderName($headerText);
-        if ($normalizedHeader === '' || !isset($aliases[$normalizedHeader])) {
+        if (trim((string)$headerText) === '') {
+            $error = 'The header line contains an empty column name.';
+            return array();
+        }
+        if (!isset($aliases[$normalizedHeader])) {
+            $unknownHeaders[] = array('name' => trim((string)$headerText), 'column' => $index + 1);
             continue;
         }
         $sourceKey = $aliases[$normalizedHeader];
@@ -942,7 +985,7 @@ function getTaxonText($id, $withAuthors = true)
 
 function formatDisplayValue($key, $value)
 {
-    if ($key === 'digital_image' || $key === 'digital_image_obs' || $key === 'observation') {
+    if ($key === 'checked' || $key === 'accessible' || $key === 'digital_image' || $key === 'digital_image_obs' || $key === 'observation') {
         return (!empty($value)) ? 'yes' : '';
     }
 
@@ -1177,6 +1220,10 @@ function buildParsedUpdateRow(array $rawRow, $lineNumber, array $columnMap)
     $herbNummer = splitImportHerbNummer(getImportSourceValue($rawRow, 'HerbNummer', $columnMap));
     $normalized['CollNummer'] = getImportSourceValue($rawRow, 'CollNummer', $columnMap);
     $display['CollNummer'] = $normalized['CollNummer'];
+    $normalized['checked'] = normalizeValueForType('bool', getImportSourceValue($rawRow, 'checked', $columnMap));
+    $normalized['accessible'] = normalizeValueForType('bool', getImportSourceValue($rawRow, 'accessible', $columnMap));
+    $display['checked'] = formatDisplayValue('checked', $normalized['checked']);
+    $display['accessible'] = formatDisplayValue('accessible', $normalized['accessible']);
 
     $identStatusText = getImportSourceValue($rawRow, 'identstatusID', $columnMap);
     $display['identstatusID'] = $identStatusText;
@@ -1404,6 +1451,9 @@ function buildParsedUpdateRow(array $rawRow, $lineNumber, array $columnMap)
         'specimen_ID' => $specimenId,
         'collectionID' => $collectionId,
         'HerbNummer' => $herbNummer,
+        'inputHerbNummer' => getImportSourceValue($rawRow, 'HerbNummer', $columnMap),
+        'inputCountry' => getImportSourceValue($rawRow, 'NationID', $columnMap),
+        'inputProvince' => getImportSourceValue($rawRow, 'provinceID', $columnMap),
         'raw' => $rawRow,
         'normalized' => $normalized,
         'display' => $display,
@@ -1412,16 +1462,19 @@ function buildParsedUpdateRow(array $rawRow, $lineNumber, array $columnMap)
     );
 }
 
-function loadUploadedUpdateRows($tmpPath, $hasHeaderLine = false, &$visibleFields = array(), &$error = '')
+function loadUploadedUpdateRows($tmpPath, $hasHeaderLine = false, &$visibleFields = array(), &$error = '', &$unknownHeaders = array())
 {
     $rows = array();
+    $unknownHeaders = array();
     if (!$hasHeaderLine) {
         $error = 'Only header-based update files are supported.';
         return $rows;
     }
 
-    $handle = @fopen($tmpPath, 'r');
-    if (!$handle) {
+    $fileContent = @file_get_contents($tmpPath);
+    $handle = @fopen($tmpPath, 'rb');
+    if ($fileContent === false || !$handle) {
+        if ($handle) fclose($handle);
         return $rows;
     }
 
@@ -1434,15 +1487,16 @@ function loadUploadedUpdateRows($tmpPath, $hasHeaderLine = false, &$visibleField
         return array();
     }
     $expectedColumnCount = count($headerRow);
-    $columnMap = mapUpdateHeaderColumns($headerRow, $error);
+    $columnMap = mapUpdateHeaderColumns($headerRow, $error, $unknownHeaders);
     if ($columnMap === array()) {
         fclose($handle);
         return array();
     }
-    $lineNumber = 2;
+    $lineNumber = 1 + substr_count(substr($fileContent, 0, ftell($handle)), "\n");
     $visibleFields = getVisibleUpdateFields($columnMap, $hasHeaderLine);
 
     while (!feof($handle)) {
+        $recordStart = ftell($handle);
         $parts = parseUpdateLine($handle, 1);
         if ($parts !== false) {
             if ($hasHeaderLine && count($parts) !== $expectedColumnCount) {
@@ -1450,9 +1504,17 @@ function loadUploadedUpdateRows($tmpPath, $hasHeaderLine = false, &$visibleField
                 $error = 'Header/data column count mismatch on line ' . $lineNumber . ': header has ' . $expectedColumnCount . ' column(s), row has ' . count($parts) . '. Processing was aborted.';
                 return array();
             }
+            foreach (array('checked', 'accessible', 'digital_image', 'digital_image_obs', 'observation') as $flag) {
+                if (isset($columnMap[$flag]) && !SpecimenImportValidation::isValidFlag($parts[$columnMap[$flag]])) {
+                    fclose($handle);
+                    $flagLabel = array('checked' => 'checked', 'accessible' => 'accessible', 'digital_image' => 'digitalImage', 'digital_image_obs' => 'digitalImageObs', 'observation' => 'observation')[$flag];
+                    $error = 'Invalid value for ' . $flagLabel . ' on line ' . $lineNumber . '. Only empty, 0 or 1 is allowed. Processing was aborted.';
+                    return array();
+                }
+            }
             $rows[] = buildParsedUpdateRow($parts, $lineNumber, $columnMap);
-            $lineNumber++;
         }
+        $lineNumber += substr_count(substr($fileContent, $recordStart, ftell($handle) - $recordStart), "\n");
     }
     fclose($handle);
 
@@ -1493,7 +1555,7 @@ function findMatchingSpecimenId($specimenId)
 
 function fetchExistingSpecimenData($specimenId)
 {
-    $sql = "SELECT s.specimen_ID, s.HerbNummer, s.collectionID, s.CollNummer, s.identstatusID, sis.identification_status,
+    $sql = "SELECT s.specimen_ID, s.HerbNummer, s.collectionID, s.CollNummer, s.checked, s.accessible, s.identstatusID, sis.identification_status,
                    s.taxonID, s.SammlerID, c.Sammler, s.Sammler_2ID, c2.Sammler_2,
                    s.seriesID, ss.series, s.series_number, s.Nummer, s.alt_number,
                    s.Datum, s.Datum2, s.det, s.typified, s.typusID, ty.typus_lat,
@@ -1537,6 +1599,8 @@ function fetchExistingSpecimenData($specimenId)
     $display['typusID'] = $row['typus_lat'] ?: '';
     $display['NationID'] = $row['nation_engl'] ?: '';
     $display['provinceID'] = $row['provinz'] ?: '';
+    $display['checked'] = formatDisplayValue('checked', $normalized['checked']);
+    $display['accessible'] = formatDisplayValue('accessible', $normalized['accessible']);
     $display['digital_image'] = formatDisplayValue('digital_image', $normalized['digital_image']);
     $display['digital_image_obs'] = formatDisplayValue('digital_image_obs', $normalized['digital_image_obs']);
     $display['observation'] = formatDisplayValue('observation', $normalized['observation']);
@@ -1606,7 +1670,8 @@ function buildSpecimenUpdateAssignments(array $selectedData, array $currentData)
         $selectedComparable = normalizeComparableFieldValue($field, $definition['type'], $selectedData[$field] ?? '');
         $currentComparable = normalizeComparableFieldValue($field, $definition['type'], $currentData[$field] ?? '');
         if ($selectedComparable !== $currentComparable) {
-            $assignments[] = $field . ' = ' . buildSqlValue($definition['type'], $selectedValue);
+            $sqlField = ($field === 'accessible') ? '`accessible`' : $field;
+            $assignments[] = $sqlField . ' = ' . buildSqlValue($definition['type'], $selectedValue);
             $changedFields[] = $field;
         }
     }
@@ -1676,8 +1741,12 @@ function renderUpdateInputForm($downloadUrl = '')
        . "  <div class='panel-heading'>Update Rules</div>\n"
        . "  <div class='notice form-notice'>\n"
        . "    <p>This tool only accepts semicolon-separated <strong>.txt</strong> or <strong>.csv</strong> files with a header line. Files can be uploaded directly or downloaded from an HTTPS URL.</p>\n"
-       . "    <p>The header line must contain <strong>specimen_id</strong>. This is the central key for all updates. <strong>HerbNummer</strong> is optional; if it is present and differs from the current JACQ value for the same specimen, the row is flagged with a warning.</p>\n"
-       . "    <p>Only the provided header fields are shown in the preview and considered for update. Allowed header attributes are exactly: <strong>specimen_id</strong>, <strong>HerbNummer</strong>, <strong>collectionID</strong>, <strong>CollectionNumber</strong>, <strong>status</strong>, <strong>taxon</strong>, <strong>Sammler</strong>, <strong>series</strong>, <strong>series_number</strong>, <strong>Nummer</strong>, <strong>alt_number</strong>, <strong>Datum</strong>, <strong>Datum2</strong>, <strong>det</strong>, <strong>typified</strong>, <strong>typus</strong>, <strong>taxon_alt</strong>, <strong>nation_engl</strong>, <strong>provinz</strong>, <strong>Fundort</strong>, <strong>Fundort_engl</strong>, <strong>Habitat</strong>, <strong>Habitus</strong>, <strong>Bemerkungen</strong>, <strong>coord_NS</strong>, <strong>lat_degree</strong>, <strong>lat_minute</strong>, <strong>lat_second</strong>, <strong>coord_WE</strong>, <strong>long_degree</strong>, <strong>long_minute</strong>, <strong>long_second</strong>, <strong>quadrant</strong>, <strong>quadrant_sub</strong>, <strong>exactness</strong>, <strong>alt_min</strong>, <strong>alt_max</strong>, <strong>digital_image</strong>, <strong>digital_image_obs</strong>, <strong>observation</strong> and <strong>notes_internal</strong>.</p>\n"
+       . "    <p><a href='updateSpecimens_template.txt'>Download the current update template</a>. The columns <strong>checked</strong> and <strong>accessible</strong> follow <strong>collectionNumber</strong>. Previous header names remain supported as aliases.</p>\n"
+       . "    <p><a href='specimen_file_headers.md'>View current and previous field names</a>.</p>\n"
+       . "    <p>The header line must contain <strong>specimen_id</strong>. This is the central key for all updates. <strong>herbNumber</strong> is optional; if it is present and differs from the current JACQ value for the same specimen, the row is flagged with a warning.</p>\n"
+       . "    <p>Flag fields accept only an empty value, 0 or 1. Where coordinate columns are supplied, available coordinates are checked against the country and province; discrepancies are warnings.</p>\n"
+       . "    <p>Unknown columns are listed as a warning and ignored during the update.</p>\n"
+       . "    <p>Only the provided header fields are shown in the preview and considered for update. Current header names: <strong>specimen_id</strong>, <strong>herbNumber</strong>, <strong>collectionID</strong>, <strong>collectionNumber</strong>, <strong>checked</strong>, <strong>accessible</strong>, <strong>identificationStatus</strong>, <strong>taxon</strong>, <strong>collectorTeam</strong>, <strong>series</strong>, <strong>seriesNumber</strong>, <strong>collectorNumber</strong>, <strong>alternateNumber</strong>, <strong>dateBegin</strong>, <strong>dateEnd</strong>, <strong>identifier</strong>, <strong>typified</strong>, <strong>typus</strong>, <strong>identificationHistory</strong>, <strong>countryName</strong>, <strong>province</strong>, <strong>collectingLocation</strong>, <strong>collectingLocationEngl</strong>, <strong>habitat</strong>, <strong>habitus</strong>, <strong>notes</strong>, <strong>coordNS</strong>, <strong>latDegree</strong>, <strong>latMinute</strong>, <strong>latSecond</strong>, <strong>coordWE</strong>, <strong>longDegree</strong>, <strong>longMinute</strong>, <strong>longSecond</strong>, <strong>quadrant</strong>, <strong>quadrantSub</strong>, <strong>exactness</strong>, <strong>lowerAltitude</strong>, <strong>higherAltitude</strong>, <strong>digitalImage</strong>, <strong>digitalImageObs</strong>, <strong>observation</strong> and <strong>internalNotes</strong>.</p>\n"
        . "  </div>\n"
        . "</div>\n";
 }
@@ -1809,6 +1878,32 @@ function getDifferingFields(array $importNormalized, array $databaseNormalized)
     return $differingFields;
 }
 
+function getUpdateGeographicWarnings(array $values, array $activeFields, array $databaseValues = array())
+{
+    $coordinateFields = array('Coord_N', 'N_Min', 'N_Sec', 'Coord_S', 'S_Min', 'S_Sec', 'Coord_W', 'W_Min', 'W_Sec', 'Coord_E', 'E_Min', 'E_Sec');
+    if (!array_intersect($coordinateFields, $activeFields)) {
+        return array();
+    }
+    foreach ($coordinateFields as $field) {
+        $values[$field] = isset($values[$field]) ? (string)$values[$field] : '';
+    }
+    $nationId = intval($values['NationID'] ?? 0);
+    $provinceId = intval($values['provinceID'] ?? 0);
+    if (!in_array('provinceID', $activeFields, true) && $nationId !== intval($databaseValues['NationID'] ?? $nationId)) {
+        $provinceId = 0;
+    }
+    $warnings = SpecimenImportValidation::checkGeographicAssignment($nationId, $provinceId, $values);
+    if (!$warnings) {
+        return array();
+    }
+    $messages = array_map([SpecimenImportValidation::class, 'formatGeographicWarning'], $warnings);
+    $coordinates = SpecimenImportValidation::formatCoordinates($values);
+    if ($coordinates !== '') {
+        $messages[] = 'Coordinates: ' . $coordinates . '.';
+    }
+    return $messages;
+}
+
 $preRunPageError = '';
 if (isset($_POST['reset_update_process']) || isset($_POST['cancel_update_input_encoding'])) {
     clearUpdateProcessContext();
@@ -1835,6 +1930,7 @@ $seenSpecimens = array();
 $changedColumns = array();
 $displayFields = array_keys(getUpdateFieldDefinitions());
 $encodingConfirmation = array();
+$unknownUpdateHeaders = array();
 
 if ($run === 2) {
     $rows = array();
@@ -1899,7 +1995,7 @@ if ($run === 2) {
             }
         } else {
             $headerError = '';
-            $rows = loadUploadedUpdateRows($inputPath, true, $displayFields, $headerError);
+            $rows = loadUploadedUpdateRows($inputPath, true, $displayFields, $headerError, $unknownUpdateHeaders);
         if ($headerError !== '') {
             $pageError = $headerError;
             clearUpdateProcessContext();
@@ -1937,6 +2033,9 @@ if ($run === 2) {
                     'fileSpecimenID' => $row['specimen_ID'],
                     'collectionID' => $row['collectionID'],
                     'HerbNummer' => $row['HerbNummer'],
+                    'inputHerbNummer' => $row['inputHerbNummer'],
+                    'inputCountry' => $row['inputCountry'],
+                    'inputProvince' => $row['inputProvince'],
                     'specimen_ID' => $specimenId,
                     'statusText' => buildStatusText($statusCodes),
                     'warningStatusText' => buildStatusText($warningStatusCodes),
@@ -1969,6 +2068,7 @@ if ($run === 2) {
                 }
                 $rowSummary['warningStatusText'] = buildStatusText($warningStatusCodes);
                 $rowSummary['selectedNormalized'] = buildDefaultSelectedData($maskedImportNormalized, $databaseRow['normalized'], $warningStatusCodes);
+                $rowSummary['geoWarnings'] = getUpdateGeographicWarnings($rowSummary['selectedNormalized'], $displayFields, $databaseRow['normalized']);
                 $rowSummary['lockedImportFields'] = buildLockedImportFields($warningStatusCodes);
                 $rowSummary['warningFieldStyles'] = buildWarningFieldStyles($warningStatusCodes);
                 $rowSummary['differingFields'] = getDifferingFields($maskedImportNormalized, $databaseRow['normalized']);
@@ -1977,6 +2077,19 @@ if ($run === 2) {
                 }
                 $readyRows[] = $rowSummary;
             }
+            $updateContext = getUpdateProcessContext();
+            $updateContext['geo_check_rows'] = array();
+            $updateContext['input_geo_rows'] = array();
+            foreach ($readyRows as $readyRow) {
+                $updateContext['geo_check_rows'][$readyRow['rowKey']] = $displayFields;
+                $updateContext['input_geo_rows'][$readyRow['rowKey']] = array(
+                    'lineNumber' => $readyRow['lineNumber'],
+                    'inputHerbNummer' => $readyRow['inputHerbNummer'],
+                    'inputCountry' => $readyRow['inputCountry'],
+                    'inputProvince' => $readyRow['inputProvince'],
+                );
+            }
+            $_SESSION[UPDATE_PROCESS_SESSION_KEY] = $updateContext;
         }
         }
 
@@ -1995,16 +2108,40 @@ if ($run === 2) {
         if (empty($payload)) {
             $pageError = 'The submitted selection payload is empty or invalid.';
         } else {
+            foreach ($payload as $rowData) {
+                $selected = (isset($rowData['selected']) && is_array($rowData['selected'])) ? $rowData['selected'] : array();
+                foreach (array('checked', 'accessible', 'digital_image', 'digital_image_obs', 'observation') as $flag) {
+                    if (array_key_exists($flag, $selected) && !SpecimenImportValidation::isValidFlag($selected[$flag])) {
+                        $flagLabel = array('checked' => 'checked', 'accessible' => 'accessible', 'digital_image' => 'digitalImage', 'digital_image_obs' => 'digitalImageObs', 'observation' => 'observation')[$flag];
+                        $pageError = 'Invalid value for ' . $flagLabel . '. Only empty, 0 or 1 is allowed; no records were updated.';
+                        break 2;
+                    }
+                }
+            }
+        }
+        if ($pageError === '' && !empty($payload)) {
+            $updateContext = getUpdateProcessContext();
             foreach ($payload as $rowKey => $rowData) {
                 $specimenId = isset($rowData['specimen_ID']) ? intval($rowData['specimen_ID']) : 0;
                 $selected = (isset($rowData['selected']) && is_array($rowData['selected'])) ? $rowData['selected'] : array();
+                $currentRow = fetchExistingSpecimenData($specimenId);
+                $activeGeoFields = $updateContext['geo_check_rows'][$rowKey] ?? array();
+                $inputGeo = $updateContext['input_geo_rows'][$rowKey] ?? array();
+                $geoWarnings = $currentRow === null ? array() : getUpdateGeographicWarnings($selected, $activeGeoFields, $currentRow['normalized']);
                 $result = updateSpecimenRow($specimenId, $selected);
                 $updateResults[] = array(
                     'rowKey' => $rowKey,
+                    'lineNumber' => $inputGeo['lineNumber'] ?? $rowKey,
+                    'inputHerbNummer' => $inputGeo['inputHerbNummer'] ?? '',
+                    'inputCountry' => $inputGeo['inputCountry'] ?? '',
+                    'inputProvince' => $inputGeo['inputProvince'] ?? '',
                     'specimen_ID' => $specimenId,
                     'success' => $result['success'],
                     'message' => $result['message'],
                     'changedFields' => $result['changedFields'],
+                    'checked' => $selected['checked'] ?? '',
+                    'accessible' => $selected['accessible'] ?? '',
+                    'geoWarnings' => $geoWarnings,
                 );
             }
             storeUpdateProcessResults($updateResults);
@@ -2234,6 +2371,9 @@ if ($run === 2) {
         .taxon-suggestion { width: 100%; margin-top: 4px; }
         .result-ok { color: #1a5e20; }
         .result-error { color: #a40000; }
+        .geo-warning { background: #ffae42; color: #241400; border: 1px solid #bd6200; padding: 12px 16px; margin: 0 0 18px; }
+        .header-warning { background: #fff1c6; color: #4c3600; border: 1px solid #bf8a00; padding: 12px 16px; margin: 0 0 18px; }
+        td.geo-warning { margin: 0; }
         @media (max-width: 860px) {
             .page-shell {
                 padding: 18px 14px 28px;
@@ -2284,6 +2424,17 @@ if ($run === 2) {
         <?php renderUpdateInputForm($downloadUrl); ?>
     </form>
 <?php } elseif ($run === 2) { ?>
+    <?php if (!empty($unknownUpdateHeaders)) { ?>
+        <div class="header-warning" role="alert">
+            <strong>Unknown column headers</strong>
+            <p>The following columns are not recognized and will be ignored during the update:</p>
+            <ul>
+                <?php foreach ($unknownUpdateHeaders as $header) { ?>
+                    <li>Column <?php echo intval($header['column']); ?>: <code><?php echo htmlspecialchars($header['name'], ENT_QUOTES, 'UTF-8'); ?></code></li>
+                <?php } ?>
+            </ul>
+        </div>
+    <?php } ?>
     <div class="summary">
         <?php echo count($readyRows); ?> specimen_id matched row(s) are ready to be compared and updated.<br>
         <?php echo count($issueRows); ?> row(s) need manual correction before they can be updated.
@@ -2293,6 +2444,19 @@ if ($run === 2) {
             <input type="submit" name="reset_update_process" value="Start new update process">
         </form>
     </div>
+
+    <?php $geoWarningRows = array_filter($readyRows, function ($row) { return !empty($row['geoWarnings']); }); ?>
+    <?php if ($geoWarningRows) { ?>
+        <div class="geo-warning">
+            <strong>Geographic assignment warnings</strong>
+            <p>These warnings refer to the initially selected values. The final selection is checked again when the update is submitted.</p>
+            <ul>
+                <?php foreach ($geoWarningRows as $row) { ?>
+                    <li>Line <?php echo intval($row['lineNumber']); ?>, specimen <?php echo intval($row['specimen_ID']); ?>: <?php echo htmlspecialchars(implode(' ', $row['geoWarnings']), ENT_QUOTES, 'UTF-8'); ?></li>
+                <?php } ?>
+            </ul>
+        </div>
+    <?php } ?>
 
     <?php if (!empty($readyRows)) {
         $payloadSeed = array();
@@ -2700,7 +2864,7 @@ if ($run === 2) {
                 <tr>
                     <th>Line</th>
                     <th>File specimen_id</th>
-                    <th>HerbNummer</th>
+                    <th>herbNumber</th>
                     <th>Collection</th>
                     <th>Specimen</th>
                     <th>Status</th>
@@ -2752,13 +2916,15 @@ if ($run === 2) {
                 <th>Specimen</th>
                 <th>Result</th>
                 <th>Changed Fields</th>
+                <th>Geographic warnings</th>
             </tr>
             <?php foreach ($updateResults as $result) { ?>
                 <tr>
                     <td><?php echo htmlspecialchars($result['rowKey']); ?></td>
                     <td><?php echo intval($result['specimen_ID']); ?></td>
                     <td class="<?php echo $result['success'] ? 'result-ok' : 'result-error'; ?>"><?php echo htmlspecialchars($result['message']); ?></td>
-                    <td><?php echo htmlspecialchars(implode(', ', $result['changedFields'])); ?></td>
+                    <td><?php echo htmlspecialchars(formatUpdatedFieldNames($result['changedFields'])); ?></td>
+                    <td<?php echo !empty($result['geoWarnings']) ? ' class="geo-warning"' : ''; ?>><?php echo htmlspecialchars(implode(' ', $result['geoWarnings'] ?? array()), ENT_QUOTES, 'UTF-8'); ?></td>
                 </tr>
             <?php } ?>
         </table>

@@ -17,19 +17,19 @@
  * @author Wolfgang Koller <wolfgang.koller@nhm-wien.ac.at>
  * @since 23.03.2011
  */
-require_once('inc/variables.php');
+require_once __DIR__ . '/variables.php';
 
 class cls_herbarium_jacq extends cls_herbarium_base
 {
-    private $matches = array();    // result of getMatches() are stored here
-    private $currSynonyms20;       // holds temporary list of synonyms20 for current species
-    private $counterSyns20 = 0;    // counter20 for temporary list
-    public $block_limit = 2;
-    public $limit = 4;
+    private array $matches = array();    // result of getMatches() are stored here
+    private array $currSynonyms20;       // holds temporary list of synonyms20 for current species
+    private int $counterSyns20 = 0;    // counter20 for temporary list
+    public int $block_limit = 2;
+    public int $limit = 4;
 
-    private $dbLink = false;
+    private ?mysqli $dbLink = null;
 
-    /*     * *****************\
+    /** *****************\
       |                   |
       |  public functions |
       |                   |
@@ -39,8 +39,8 @@ class cls_herbarium_jacq extends cls_herbarium_base
      * get all possible matches against the virtual herbarium vienna
      *
      * @param String $searchtext taxon string(s) to search for
-     * @param bool[optional] $withNearMatch use near_match if true
-     * @param bool[optional] $includeCommonNames include the common names in the response
+     * @param bool $withNearMatch [optional] use near_match if true
+     * @param bool $includeCommonNames [optional] include the common names in the response
      * @return array result of all searches
      */
     public function getMatches($searchtext, $withNearMatch = false, $includeCommonNames = false) {
@@ -73,7 +73,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
             // create a clean taxon name
             $searchItem = $this->nameParser->parse($searchItem);
 
-            if (strpos(trim($searchItem), ' ') === false) {
+            if (!str_contains(trim($searchItem), ' ')) {
                 $type = 'uni';                                // we're asked for a uninomial
 
                 if ($withNearMatch) {
@@ -514,13 +514,13 @@ class cls_herbarium_jacq extends cls_herbarium_base
                 FROM
                   {$options['hrdb']['dbnameCommonNames']}.tbl_name_commons c
                 WHERE
-                  mdld('{$commonName}',common_name, {$this->block_limit}, {$this->limit}) <  LEAST(CHAR_LENGTH(common_name)/2,{$lenlim})
+                  mdld('$commonName', common_name, $this->block_limit, $this->limit) < LEAST(CHAR_LENGTH(common_name) / 2, $lenlim)
                  ";
 
             $res = $this->dbLink->query($query);
             $s = "";
             while ($row = mysqli_fetch_array($res)) {
-                $s.="," . $row['common_id'] . "";
+                $s .= "," . $row['common_id'];
             }
             $s = substr($s, 1);
 
@@ -528,7 +528,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
                 SELECT
                  tax.taxonID as 'taxonID',
                  com.common_name as 'common_name',
-                 mdld('{$commonName}', LOWER(com.common_name), {$this->block_limit}, {$this->limit}) as 'mdld'
+                 mdld('$commonName', LOWER(com.common_name), $this->block_limit, $this->limit) as 'mdld'
 
                 FROM
                  {$options['hrdb']['dbnameCommonNames']}.tbl_name_applies_to a
@@ -538,7 +538,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
                  LEFT JOIN {$options['hrdb']['dbnameCommonNames']}.tbl_name_names nam ON nam.name_id = a.name_id
                  LEFT JOIN {$options['hrdb']['dbnameCommonNames']}.tbl_name_commons com ON com.common_id = nam.name_id
                 WHERE
-                 com.common_id IN({$s})
+                 com.common_id IN($s)
                  ";
 
             $res = $this->dbLink->query($query);
@@ -646,7 +646,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
         return $this->matches;
     }
 
-    /*     * ******************\
+    /** ******************\
       |                    |
       |  private functions |
       |                    |
@@ -740,13 +740,11 @@ class cls_herbarium_jacq extends cls_herbarium_base
      * Retrieves synonymy-information from DB and writes it into
      * the array
      *
-     * @param no parameters (makes all changes to $this->matches)
+     * no parameters (makes all changes to $this->matches)
      * @return void (writes synonyms directly into $this->matches)
      */
     private function _getSynonyms()
     {
-        global $options;
-
         // iterate through result-array
         for ($i = 0; $i < count($this->matches['result']); $i++) {   // better: foreach ($this->matches['result'] as $i => $resultArr)
             $resultArr = $this->matches['result'][$i];
@@ -964,7 +962,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
         $sql = "
                 SELECT `serviceID`, `name`, `url_head`
                 FROM `tbl_nom_service`
-                WHERE `serviceID` = '{$serviceID}'
+                WHERE `serviceID` = '$serviceID'
             ";
 
         $result = $this->dbLink->query($sql);
@@ -986,7 +984,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
         $sql = "
             SELECT `person_ID`, `p_familyname`, `p_firstname`, `p_birthdate`, `p_death`
             FROM `tbl_person`
-            WHERE `person_ID` = '{$person_ID}'
+            WHERE `person_ID` = '$person_ID'
             ";
 
         $result = $this->dbLink->query($sql);
@@ -1004,7 +1002,7 @@ class cls_herbarium_jacq extends cls_herbarium_base
         if ($citationID <= 0)
             return NULL;
 
-        $sql = "SELECT `herbar_view`.GetProtolog({$citationID}) AS 'citation'";
+        $sql = "SELECT `herbar_view`.GetProtolog($citationID) AS 'citation'";
 
         $result = $this->dbLink->query($sql);
         $row = mysqli_fetch_assoc($result);
