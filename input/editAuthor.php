@@ -48,34 +48,27 @@ if (!empty($_POST['submitUpdate']) && Permission::has('author') && (Permission::
             $lock = "";
         }
 
-        $settings = Settings::Load();
         if (intval($_POST['ID'])) {
             $id = intval($_POST['ID']);
             if (strlen(trim($_POST['author'])) > 0) {
                 $sql = "UPDATE tbl_tax_authors SET
-                         author = " . quoteString($_POST['author']) . ",
+                         author              = " . quoteString($_POST['author']) . ",
                          Brummit_Powell_full = " . quoteString($bpf) . ",
-                         external = " . ((!empty($_POST['external'] ?? 0)) ? 1 : 0) . "
-                         $lock"
-                     . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                         external            = " . ((!empty($_POST['external'] ?? 0)) ? 1 : 0) . ",
+                         updated_by          = " . quoteString($_SESSION['uid']) . "
+                         $lock
                         WHERE authorID = " . intval($_POST['ID']);
                 $result = dbi_query($sql);
-                if (!$settings->get('trigger', 'tbl_tax_authors')) {
-                    Log::authors($id, 1);
-                }
             }
         } else {
             $sql = "INSERT INTO tbl_tax_authors SET
-                     author = " . quoteString($_POST['author']) . ",
-                     Brummit_Powell_full = " . quoteString($bpf) . "
-                     $lock"
-                 . (($settings->get('trigger', 'tbl_tax_authors')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
+                     author              = " . quoteString($_POST['author']) . ",
+                     Brummit_Powell_full = " . quoteString($bpf) . ",
+                     updated_by          = " . quoteString($_SESSION['uid']) .
+                     $lock;
             $result = dbi_query($sql);
             if ($result) {
                 $id = dbi_insert_id();
-                if (!$settings->get('trigger', 'tbl_tax_authors')) {
-                    Log::authors($id, 0);
-                }
             } else {
                 $id = 0;
             }

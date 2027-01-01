@@ -73,6 +73,7 @@ function parsePp ($pp)
 $result = dbi_query("SELECT * FROM tbl_lit WHERE pp IS NOT NULL");
 while ($row = mysqli_fetch_array($result)) {
     dbi_query("UPDATE tbl_lit SET
-                ppSort = " . quoteString(parsePp($row['pp'])) . "
+                ppSort     = " . quoteString(parsePp($row['pp'])) . ",
+                updated_by = " . quoteString($_SESSION['uid']) . "
                WHERE citationID = " . $row['citationID']);
 }

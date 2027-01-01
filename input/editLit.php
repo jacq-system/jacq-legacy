@@ -179,67 +179,63 @@ if (isset($_GET['sel']) && Tools::extractID($_GET['sel']) != "NULL") {
     $p_publisherIndex  = $_POST['publisherIndex'] ?? "";
 
     if ((!empty($_POST['submitUpdate']) || !empty($_POST['submitUpdateNew']) || !empty($_POST['submitUpdateCopy'])) && Permission::has('lit')) {
-        $settings = Settings::Load();
         if (intval($_POST['citationID'])) {
             $sql = "UPDATE tbl_lit SET
-                     lit_url = " . quoteString($p_url) . ",
-                     autorID = " . quoteString($p_autorIndex) . ",
-                     jahr = " . quoteString($p_jahr) . ",
-                     code = " . quoteString($p_code) . ",
-                     titel = " . quoteString($p_titel) . ",
-                     suptitel = " . quoteString($p_suptitel) . ",
-                     editorsID = " . makeInt($p_editorIndex) . ",
-                     periodicalID = " .makeInt($p_periodicalIndex) . ",
-                     vol = " . quoteString($p_vol) . ",
-                     part = " . quoteString($p_part) . ",
-                     pp = " . quoteString($p_pp) . ",
-                     ppSort = " . quoteString(parsePp($p_pp)) . ",
-                     publisherID = " . makeInt($p_publisherIndex) . ",
-                     verlagsort = " . quoteString($p_verlagsort) . ",
-                     keywords = " . quoteString($p_keywords) . ",
-                     annotation = " . quoteString($p_annotation) . ",
-                     additions = " . quoteString($p_additions) . ",
-                     bestand = " . quoteString($p_bestand) . ",
-                     signature = " . quoteString($p_signature) . ",
-                     publ = " . (($p_publ) ? "'X'" : "NULL") . ",
+                     lit_url                   = " . quoteString($p_url) . ",
+                     autorID                   = " . quoteString($p_autorIndex) . ",
+                     jahr                      = " . quoteString($p_jahr) . ",
+                     code                      = " . quoteString($p_code) . ",
+                     titel                     = " . quoteString($p_titel) . ",
+                     suptitel                  = " . quoteString($p_suptitel) . ",
+                     editorsID                 = " . makeInt($p_editorIndex) . ",
+                     periodicalID              = " .makeInt($p_periodicalIndex) . ",
+                     vol                       = " . quoteString($p_vol) . ",
+                     part                      = " . quoteString($p_part) . ",
+                     pp                        = " . quoteString($p_pp) . ",
+                     ppSort                    = " . quoteString(parsePp($p_pp)) . ",
+                     publisherID               = " . makeInt($p_publisherIndex) . ",
+                     verlagsort                = " . quoteString($p_verlagsort) . ",
+                     keywords                  = " . quoteString($p_keywords) . ",
+                     annotation                = " . quoteString($p_annotation) . ",
+                     additions                 = " . quoteString($p_additions) . ",
+                     bestand                   = " . quoteString($p_bestand) . ",
+                     signature                 = " . quoteString($p_signature) . ",
+                     publ                      = " . (($p_publ) ? "'X'" : "NULL") . ",
                      hideScientificNameAuthors = " . $p_hideScientificNameAuthors . ",
-                     category = " . quoteString($p_category)
-                 . (($settings->get('trigger', 'tbl_lit')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                     category                  = " . quoteString($p_category) . ",
+                     updated_by                = " . quoteString($_SESSION['uid']) . "
                     WHERE citationID = '" . intval($_POST['citationID']) . "'";
             $updated = 1;
         } else {
             $sql = "INSERT INTO tbl_lit SET
-                     lit_url = " . quoteString($p_url) . ",
-                     autorID = " . quoteString($p_autorIndex) . ",
-                     jahr = " . quoteString($p_jahr) . ",
-                     code = " . quoteString($p_code) . ",
-                     titel = " . quoteString($p_titel) . ",
-                     suptitel = " . quoteString($p_suptitel) . ",
-                     editorsID = " . makeInt($p_editorIndex) . ",
-                     periodicalID = " . makeInt($p_periodicalIndex) . ",
-                     vol = " . quoteString($p_vol) . ",
-                     part = " . quoteString($p_part) . ",
-                     pp = " . quoteString($p_pp) . ",
-                     ppSort = " . quoteString(parsePp($p_pp)) . ",
-                     publisherID = " . makeInt($p_publisherIndex) . ",
-                     verlagsort = " . quoteString($p_verlagsort) . ",
-                     keywords = " . quoteString($p_keywords) . ",
-                     annotation = " . quoteString($p_annotation) . ",
-                     additions = " . quoteString($p_additions) . ",
-                     bestand = " . quoteString($p_bestand) . ",
-                     signature = " . quoteString($p_signature) . ",
-                     publ = " . (($p_publ) ? "'X'" : "NULL") . ",
+                     lit_url                   = " . quoteString($p_url) . ",
+                     autorID                   = " . quoteString($p_autorIndex) . ",
+                     jahr                      = " . quoteString($p_jahr) . ",
+                     code                      = " . quoteString($p_code) . ",
+                     titel                     = " . quoteString($p_titel) . ",
+                     suptitel                  = " . quoteString($p_suptitel) . ",
+                     editorsID                 = " . makeInt($p_editorIndex) . ",
+                     periodicalID              = " . makeInt($p_periodicalIndex) . ",
+                     vol                       = " . quoteString($p_vol) . ",
+                     part                      = " . quoteString($p_part) . ",
+                     pp                        = " . quoteString($p_pp) . ",
+                     ppSort                    = " . quoteString(parsePp($p_pp)) . ",
+                     publisherID               = " . makeInt($p_publisherIndex) . ",
+                     verlagsort                = " . quoteString($p_verlagsort) . ",
+                     keywords                  = " . quoteString($p_keywords) . ",
+                     annotation                = " . quoteString($p_annotation) . ",
+                     additions                 = " . quoteString($p_additions) . ",
+                     bestand                   = " . quoteString($p_bestand) . ",
+                     signature                 = " . quoteString($p_signature) . ",
+                     publ                      = " . (($p_publ) ? "'X'" : "NULL") . ",
                      hideScientificNameAuthors = " . $p_hideScientificNameAuthors . ",
-                     category = " . quoteString($p_category)
-                 . (($settings->get('trigger', 'tbl_lit')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
+                     category                  = " . quoteString($p_category) . ",
+                     updated_by                = " . quoteString($_SESSION['uid']);
             $updated = 0;
         }
         $result = dbi_query($sql);
         if ($result) {
             $p_citationID = (intval($_POST['citationID'])) ?: dbi_insert_id();
-            if (!$settings->get('trigger', 'tbl_lit')) {
-                Log::lit($p_citationID, $updated);
-            }
         } else {
             $p_citationID = (intval($_POST['citationID'])) ?: 0;
         }

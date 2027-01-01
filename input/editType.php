@@ -146,7 +146,6 @@ if (isset($_GET['new'])) {
 }
 
 if (!empty($_POST['submitUpdate']) && Permission::has('type')) {
-    $settings = Settings::Load();
     $sqlPart = " taxonID = "          . Tools::extractID($_POST['taxon']) . ",
                  SammlerID = "        . Tools::extractID($_POST['sammler']) . ",
                  Sammler_2ID = "      . Tools::extractID($_POST['sammler2']) . ",
@@ -155,8 +154,8 @@ if (!empty($_POST['submitUpdate']) && Permission::has('type')) {
                  alternate_number = " . quoteString($_POST['alternate_number']) . ",
                  date = "             . quoteString($_POST['date']) . ",
                  duplicates = "       . quoteString($_POST['duplicates']) . ",
-                 annotation = "       . quoteString($_POST['annotation'])
-             . (($settings->get('trigger', 'tbl_tax_typecollections')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
+                 annotation = "       . quoteString($_POST['annotation']) . ",
+                 updated_by = "       . quoteString($_SESSION['uid']);
     if (intval($_POST['typecollID'])) {
         $result = dbi_query("UPDATE tbl_tax_typecollections SET $sqlPart
                              WHERE typecollID = " . intval($_POST['typecollID']));
@@ -167,9 +166,6 @@ if (!empty($_POST['submitUpdate']) && Permission::has('type')) {
     }
     if ($result) {
         $id = ($_POST['typecollID']) ? intval($_POST['typecollID']) : dbi_insert_id();
-        if (!$settings->get('trigger', 'tbl_tax_typecollections')) {
-            Log::typecollections($id, $updated);
-        }
         echo "<script>\n"
            . "  window.opener.document.f.reload.click()\n"
            . "  self.close()\n"

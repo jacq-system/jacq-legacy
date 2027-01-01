@@ -830,7 +830,7 @@ function InsertUpdateCommonName(&$_dvar, $update = false)
 		dbi_query("INSERT INTO {$dbprefix} tbl_name_transliterations (name) VALUES ('{$_dvar['transliteration']}') ON DUPLICATE KEY UPDATE transliteration_id=LAST_INSERT_ID(transliteration_id)");
 		$_dvar['transliterationIndex']=dbi_insert_id();
 
-		dbi_query("INSERT INTO {$dbprefix}tbl_name_names (name_id,transliteration_id) VALUES (NULL,'{$_dvar['transliterationIndex']}')");
+		dbi_query("INSERT INTO {$dbprefix}tbl_name_names (name_id, transliteration_id, updated_by) VALUES (NULL, '{$_dvar['transliterationIndex']}', {$_SESSION['uid']})");
 		$_dvar['nameIndex']=dbi_insert_id();
 		$_dvar['common_nameIndex']=$_dvar['nameIndex'];
 		dbi_query("INSERT INTO {$dbprefix}tbl_name_commons (common_id, common_name,locked) VALUES ('{$_dvar['common_nameIndex']}','{$_dvar['common_name']}','1')");

@@ -42,13 +42,15 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
         if (intval($_POST['ID'])) {
             if ($right_collUpd) {
                 $sql = "UPDATE tbl_collector_2 SET
-                         Sammler_2 = '" . dbi_escape_string($_POST['Sammler_2']) . "'
+                         Sammler_2  = '" . dbi_escape_string($_POST['Sammler_2']) . "',
+                         updated_by = " . quoteString($_SESSION['uid']) . "
                         WHERE Sammler_2ID = '" . intval($_POST['ID']) . "'";
             }
         } else {
             if ($right_collIns) {
-                $sql = "INSERT INTO tbl_collector_2 (Sammler_2)
-                        VALUES ('" . dbi_escape_string($_POST['Sammler_2']) . "')";
+                $sql = "INSERT INTO tbl_collector_2 SET
+                         Sammler_2  = '" . dbi_escape_string($_POST['Sammler_2']) . "',
+                         updated_by = " . quoteString($_SESSION['uid']);
             }
         }
         if ($sql) {

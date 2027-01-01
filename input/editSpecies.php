@@ -246,36 +246,32 @@ if (isset($_GET['sel'])) {
         }
 
         if (!$blocked) {
-            $settings = Settings::Load();
             if (intval($_POST['taxonID'])) {
                 $p_taxonID = intval($_POST['taxonID']);
                 if (intval($p_rankIndex) && intval($p_genIndex)) {
                     $sql = "UPDATE tbl_tax_species SET
-                             synID = "               . makeInt($p_synIndex) . ",
-                             basID = "               . makeInt($p_basIndex) . ",
-                             tax_rankID = "          . makeInt($p_rankIndex) . ",
-                             statusID = "            . makeInt($p_statusIndex) . ",
-                             genID = "               . makeInt($p_genIndex) . ",
-                             speciesID = "           . makeInt($p_speciesIndex) . ",
-                             authorID = "            . makeInt($p_authorIndex) . ",
-                             subspeciesID = "        . makeInt($p_subspeciesIndex) . ",
+                             synID               = " . makeInt($p_synIndex) . ",
+                             basID               = " . makeInt($p_basIndex) . ",
+                             tax_rankID          = " . makeInt($p_rankIndex) . ",
+                             statusID            = " . makeInt($p_statusIndex) . ",
+                             genID               = " . makeInt($p_genIndex) . ",
+                             speciesID           = " . makeInt($p_speciesIndex) . ",
+                             authorID            = " . makeInt($p_authorIndex) . ",
+                             subspeciesID        = " . makeInt($p_subspeciesIndex) . ",
                              subspecies_authorID = " . makeInt($p_subauthorIndex) . ",
-                             varietyID = "           . makeInt($p_varietyIndex) . ",
-                             variety_authorID = "    . makeInt($p_varauthorIndex) . ",
-                             subvarietyID = "        . makeInt($p_subvarietyIndex) . ",
+                             varietyID           = " . makeInt($p_varietyIndex) . ",
+                             variety_authorID    = " . makeInt($p_varauthorIndex) . ",
+                             subvarietyID        = " . makeInt($p_subvarietyIndex) . ",
                              subvariety_authorID = " . makeInt($p_subvarauthorIndex) . ",
-                             formaID = "             . makeInt($p_formaIndex) . ",
-                             forma_authorID = "      . makeInt($p_forauthorIndex) . ",
-                             subformaID = "          . makeInt($p_subformaIndex) . ",
-                             subforma_authorID = "   . makeInt($p_subforauthorIndex) . ",
-                             annotation = "          . quoteString($_POST['annotation']) . ",
-                             external = "            . (($p_external) ? 1 : 0)
-                         . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                             formaID             = " . makeInt($p_formaIndex) . ",
+                             forma_authorID      = " . makeInt($p_forauthorIndex) . ",
+                             subformaID          = " . makeInt($p_subformaIndex) . ",
+                             subforma_authorID   = " . makeInt($p_subforauthorIndex) . ",
+                             annotation          = " . quoteString($_POST['annotation']) . ",
+                             external            = " . (($p_external) ? 1 : 0) . ",
+                             updated_by          = " . quoteString($_SESSION['uid']) . "
                             WHERE taxonID = '" . intval($_POST['taxonID']) . "'";
                     $result = dbi_query($sql);
-                    if (!$settings->get('trigger', 'tbl_tax_species')) {
-                        Log::species($p_taxonID, 1);
-                    }
                     if (!$p_external) {
                         // check any used epitheta and authors and make them internal if still external
                         clearExternal('epithets', $p_speciesIndex);
@@ -294,31 +290,28 @@ if (isset($_GET['sel'])) {
                 }
             } else {
                 $sql = "INSERT INTO tbl_tax_species SET
-                         synID = " . makeInt($p_synIndex) . ",
-                         basID = " . makeInt($p_basIndex) . ",
-                         tax_rankID = " . makeInt($p_rankIndex) . ",
-                         statusID = " . makeInt($p_statusIndex) . ",
-                         genID = " . makeInt($p_genIndex) . ",
-                         speciesID = " . makeInt($p_speciesIndex) . ",
-                         authorID = " . makeInt($p_authorIndex) . ",
-                         subspeciesID = " . makeInt($p_subspeciesIndex) . ",
+                         synID               = " . makeInt($p_synIndex) . ",
+                         basID               = " . makeInt($p_basIndex) . ",
+                         tax_rankID          = " . makeInt($p_rankIndex) . ",
+                         statusID            = " . makeInt($p_statusIndex) . ",
+                         genID               = " . makeInt($p_genIndex) . ",
+                         speciesID           = " . makeInt($p_speciesIndex) . ",
+                         authorID            = " . makeInt($p_authorIndex) . ",
+                         subspeciesID        = " . makeInt($p_subspeciesIndex) . ",
                          subspecies_authorID = " . makeInt($p_subauthorIndex) . ",
-                         varietyID = " . makeInt($p_varietyIndex) . ",
-                         variety_authorID = " . makeInt($p_varauthorIndex) . ",
-                         subvarietyID = " . makeInt($p_subvarietyIndex) . ",
+                         varietyID           = " . makeInt($p_varietyIndex) . ",
+                         variety_authorID    = " . makeInt($p_varauthorIndex) . ",
+                         subvarietyID        = " . makeInt($p_subvarietyIndex) . ",
                          subvariety_authorID = " . makeInt($p_subvarauthorIndex) . ",
-                         formaID = " . makeInt($p_formaIndex) . ",
-                         forma_authorID = " . makeInt($p_forauthorIndex) . ",
-                         subformaID = " . makeInt($p_subformaIndex) . ",
-                         subforma_authorID = " . makeInt($p_subforauthorIndex) . ",
-                         annotation = " . quoteString($_POST['annotation'])
-                     . (($settings->get('trigger', 'tbl_tax_species')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
+                         formaID             = " . makeInt($p_formaIndex) . ",
+                         forma_authorID      = " . makeInt($p_forauthorIndex) . ",
+                         subformaID          = " . makeInt($p_subformaIndex) . ",
+                         subforma_authorID   = " . makeInt($p_subforauthorIndex) . ",
+                         annotation          = " . quoteString($_POST['annotation']) . ",
+                         updated_by          = " . quoteString($_SESSION['uid']);
                 $result = dbi_query($sql);
                 if ($result) {
                     $p_taxonID = dbi_insert_id();
-                    if (!$settings->get('trigger', 'tbl_tax_species')) {
-                        Log::species($p_taxonID, 0);
-                    }
                 } else {
                     $taxonID = 0;
                 }
