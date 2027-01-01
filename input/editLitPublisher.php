@@ -21,25 +21,21 @@ use Jacq\Settings;
 
 <?php
 if (!empty($_POST['submitUpdate']) && Permission::has('litPub')) {
-    $settings = Settings::Load();
     $publisher = $_POST['publisher'];
     if (intval($_POST['ID'])) {
         $sql = "UPDATE tbl_lit_publishers SET 
-                 publisher = " . quoteString($publisher)
-             . (($settings->get('trigger', 'tbl_lit_publishers')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                 publisher  = " . quoteString($publisher) . ",
+                 updated_by = " . quoteString($_SESSION['uid']) . "
                 WHERE publisherID = " . intval($_POST['ID']);
         $updated = 1;
     } else {
         $sql = "INSERT INTO tbl_lit_publishers SET 
-                 publisher = " . quoteString($publisher)
-             . (($settings->get('trigger', 'tbl_lit_publishers')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
+                 publisher  = " . quoteString($publisher) . ",
+                 updated_by = " . quoteString($_SESSION['uid']);
         $updated = 0;
     }
     $result = dbi_query($sql);
     $id = ($_POST['ID']) ? intval($_POST['ID']) : dbi_insert_id();
-    if (!$settings->get('trigger', 'tbl_lit_publishers')) {
-        Log::litPublishers($id, $updated);
-    }
 
     echo "<script language=\"JavaScript\">\n"
        . "  window.opener.document.f.reload.click()\n"

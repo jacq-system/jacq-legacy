@@ -63,7 +63,6 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
         $sw = false;
     }
     if ($sw) {
-        $settings = Settings::Load();
         $sql = "";
         if (intval($_POST['ID'])) {
             if ($right_collUpd) {
@@ -73,8 +72,8 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
                          VIAF_ID = "       . quoteString($_POST['VIAF_ID']) . ",
                          WIKIDATA_ID = "   . quoteString($_POST['WIKIDATA_ID']) . ",
                          ORCID = "         . quoteString($_POST['ORCID']) . ",
-                         Bloodhound_ID = " . quoteString($_POST['Bionomia'])
-                     . (($settings->get('trigger', 'tbl_collector')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                         Bloodhound_ID = " . quoteString($_POST['Bionomia']) . ",
+                         updated_by = "    . quoteString($_SESSION['uid']) . "
                         WHERE SammlerID = '" . intval($_POST['ID']) . "'";
             }
             $updated = 1;
@@ -86,17 +85,14 @@ if (!empty($_POST['submitUpdate']) && ($right_collUpd || $right_collIns)) {
                          VIAF_ID = "       . quoteString($_POST['VIAF_ID']) . ",
                          WIKIDATA_ID = "   . quoteString($_POST['WIKIDATA_ID']) . ",
                          ORCID = "         . quoteString($_POST['ORCID']) . ",
-                         Bloodhound_ID = " . quoteString($_POST['Bionomia'])
-                     . (($settings->get('trigger', 'tbl_collector')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "");
+                         Bloodhound_ID = " . quoteString($_POST['Bionomia']) . ",
+                         updated_by = "    . quoteString($_SESSION['uid']);
             }
             $updated = 0;
         }
         if ($sql) {
             $result = dbi_query($sql);
             $id = ($_POST['ID']) ? intval($_POST['ID']) : dbi_insert_id();
-            if (!$settings->get('trigger', 'tbl_collector')) {
-                Log::collector($id, $updated);
-            }
         } else {
             $id = intval($_POST['ID']);
         }

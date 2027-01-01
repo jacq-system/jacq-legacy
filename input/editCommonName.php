@@ -261,18 +261,14 @@ function UpdateCommonName(&$_dvar)
                         WHERE com.common_id = '{$_dvar['common_nameIndex']}'");
 
     if ($result && $row = mysqli_fetch_array($result)) {
-        $settings = Settings::Load();
 		$_dvar['nameIndex'] = $row['name_id'];
 		$result = dbi_query("UPDATE {$dbprefix}tbl_name_names SET 
-                               transliteration_id = '{$_dvar['transliterationIndex']}'"
-                           . (($settings->get('trigger', 'tbl_name_names')) ? ", updated_by = " . quoteString($_SESSION['uid']) : "") . "
+                               transliteration_id = '{$_dvar['transliterationIndex']}',
+                               updated_by         = " . quoteString($_SESSION['uid']) . "
                              WHERE name_id = '{$_dvar['nameIndex']}'");
 		if(!$result){
 			return array("mysql error Update Transliteration: " . $dbLink->error, 0);
 		}
-        if (!$settings->get('trigger', 'tbl_name_names')) {
-            Log::namesCommonName($_dvar['nameIndex'], 1);
-        }
 	}
 	return array(0, "Successfully updated");
 }
