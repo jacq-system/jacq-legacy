@@ -3,6 +3,7 @@ session_start();
 require("../inc/connect.php");
 require __DIR__ . '/../vendor/autoload.php';
 
+use GuzzleHttp\Client;
 use Jacq\DbAccess;
 use Jacq\NomService;
 use Jacq\Services\Display;
@@ -721,47 +722,18 @@ function updateGgbnIdentifier($specimenID)
     $stableIdentifier = $row['stableIdentifier'] ?? '';
 
     if (empty($stableIdentifier)) {
+        // no stable Identifier -> abort
         $response->assign('ggbnIdentifier', 'innerHTML', '');
         return $response;
     }
 
-    $ggbnUrl = 'https://www.ggbn.org/ggbn_portal/api/search?getCounts&guid=' . rawurlencode($stableIdentifier);
-    $curl = curl_init($ggbnUrl);
-    curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
-    curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 5);
-    curl_setopt($curl, CURLOPT_TIMEOUT, 10);
-    curl_setopt($curl, CURLOPT_FOLLOWLOCATION, true);
-    curl_setopt($curl, CURLOPT_HTTPHEADER, array('Accept: application/json'));
-    $curlResponse = curl_exec($curl);
-    $curlError = curl_error($curl);
-    curl_close($curl);
-
-    // Cross-platform fallback if cURL fails in the target runtime.
-    if ($curlResponse === false || trim($curlResponse) === '') {
-        $streamContext = stream_context_create(array(
-            'http' => array(
-                'timeout' => 10,
-                'ignore_errors' => true,
-                'header' => "Accept: application/json`r`n",
-            ),
-            'ssl' => array(
-                'verify_peer' => true,
-                'verify_peer_name' => true,
-            ),
-        ));
-        $fallbackResponse = @file_get_contents($ggbnUrl, false, $streamContext);
-        if (is_string($fallbackResponse) && trim($fallbackResponse) !== '') {
-            $curlResponse = $fallbackResponse;
-        } else {
-            error_log("GGBN lookup failed for specimen {$specimenID}, stableIdentifier {$stableIdentifier}: " . $curlError);
-        }
-    }
-
     $label = '';
-    if ($curlResponse !== false && trim($curlResponse) !== '') {
-        $result = json_decode($curlResponse, true);
+    $client = new Client(['timeout' => 10, 'http_errors' => false, 'headers' => ['Accept' => 'application/json']]);
+    $response = $client->get('https://www.ggbn.org/ggbn_portal/api/search?getCounts&guid=' . rawurlencode($stableIdentifier));
+    if ($response->getStatusCode() == 200) {
+        $result = json_decode($response->getBody()->getContents(), true, 512, JSON_INVALID_UTF8_SUBSTITUTE);
         if (!is_array($result)) {
-            error_log("GGBN lookup returned invalid JSON for specimen {$specimenID}, stableIdentifier {$stableIdentifier}: " . substr($curlResponse, 0, 500));
+            error_log("GGBN lookup returned invalid JSON for specimen {$specimenID}, stableIdentifier {$stableIdentifier}: " . substr($result, 0, 500));
         }
         $ggbnLinks = array();
         if (is_array($result) && !empty($result['ggbnId']) && is_array($result['ggbnId'])) {
@@ -769,23 +741,79 @@ function updateGgbnIdentifier($specimenID)
                 $ggbnId = trim((string)$ggbnId);
                 if ($ggbnId !== '') {
                     $ggbnIdHtml = htmlspecialchars($ggbnId, ENT_QUOTES, 'UTF-8');
-                    $ggbnLink = 'https://id.ggbn.org/' . rawurlencode($ggbnId);
-                    $ggbnLinkHtml = htmlspecialchars($ggbnLink, ENT_QUOTES, 'UTF-8');
+                    $ggbnLinkHtml = htmlspecialchars('https://id.ggbn.org/' . rawurlencode($ggbnId), ENT_QUOTES, 'UTF-8');
                     $ggbnLinks[$ggbnId] = "<a href='{$ggbnLinkHtml}' target='_blank' rel='noopener' title='GGBN: {$ggbnIdHtml}'>"
-                                        . "<img src='https://jacq.org/logo/services/GGBN.png' alt='GGBN' height='30px' style='background-color: white;'>"
-                                        . "</a>";
+                        . "<img src='https://jacq.org/logo/services/GGBN.png' alt='GGBN' height='30px' style='background-color: white;'>"
+                        . "</a>";
                 }
             }
         }
         if (!empty($ggbnLinks)) {
             $label = implode("&nbsp;", $ggbnLinks);
         }
+    }
+
+//  switch to guzzle
+//    $ggbnUrl = 'https://www.ggbn.org/ggbn_portal/api/search?getCounts&guid=' . rawurlencode($stableIdentifier);
+//    $curl = curl_init($ggbnUrl);
+//    curl_setopt($curl, CURLOPT_RETURNTRANSFER, true);
+//    curl_setopt($curl, CURLOPT_CONNECTTIMEOUT, 5);
+//    curl_setopt($curl, CURLOPT_TIMEOUT, 10);
+//    curl_setopt($curl, CURLOPT_FOLLOWLOCATION, true);
+//    curl_setopt($curl, CURLOPT_HTTPHEADER, array('Accept: application/json'));
+//    $curlResponse = curl_exec($curl);
+//    $curlError = curl_error($curl);
+//    curl_close($curl);
+//
+//    // Cross-platform fallback if cURL fails in the target runtime.
+//    if ($curlResponse === false || trim($curlResponse) === '') {
+//        $streamContext = stream_context_create(array(
+//            'http' => array(
+//                'timeout' => 10,
+//                'ignore_errors' => true,
+//                'header' => "Accept: application/json`r`n",
+//            ),
+//            'ssl' => array(
+//                'verify_peer' => true,
+//                'verify_peer_name' => true,
+//            ),
+//        ));
+//        $fallbackResponse = @file_get_contents($ggbnUrl, false, $streamContext);
+//        if (is_string($fallbackResponse) && trim($fallbackResponse) !== '') {
+//            $curlResponse = $fallbackResponse;
+//        } else {
+//            error_log("GGBN lookup failed for specimen {$specimenID}, stableIdentifier {$stableIdentifier}: " . $curlError);
+//        }
+//    }
+//
+//    $label = '';
+//    if ($curlResponse !== false && trim($curlResponse) !== '') {
+//        $result = json_decode($curlResponse, true);
+//        if (!is_array($result)) {
+//            error_log("GGBN lookup returned invalid JSON for specimen {$specimenID}, stableIdentifier {$stableIdentifier}: " . substr($curlResponse, 0, 500));
+//        }
+//        $ggbnLinks = array();
+//        if (is_array($result) && !empty($result['ggbnId']) && is_array($result['ggbnId'])) {
+//            foreach (array_keys($result['ggbnId']) as $ggbnId) {
+//                $ggbnId = trim((string)$ggbnId);
+//                if ($ggbnId !== '') {
+//                    $ggbnIdHtml = htmlspecialchars($ggbnId, ENT_QUOTES, 'UTF-8');
+//                    $ggbnLink = 'https://id.ggbn.org/' . rawurlencode($ggbnId);
+//                    $ggbnLinkHtml = htmlspecialchars($ggbnLink, ENT_QUOTES, 'UTF-8');
+//                    $ggbnLinks[$ggbnId] = "<a href='{$ggbnLinkHtml}' target='_blank' rel='noopener' title='GGBN: {$ggbnIdHtml}'>"
+//                                        . "<img src='https://jacq.org/logo/services/GGBN.png' alt='GGBN' height='30px' style='background-color: white;'>"
+//                                        . "</a>";
+//                }
+//            }
+//        }
+//        if (!empty($ggbnLinks)) {
+//            $label = implode("&nbsp;", $ggbnLinks);
+//        }
 //        reduce number of logged errors
 //        if (is_array($result) && empty($ggbnLinks)) {
 //            error_log("GGBN lookup returned no ggbnId for specimen {$specimenID}, stableIdentifier {$stableIdentifier}: " . substr($curlResponse, 0, 500));
 //        }
-    }
-
+//    }
 
     $response->assign('ggbnIdentifier', 'innerHTML', $label);
 
